@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.33.0 · Prazo geral para reset previsto
+
+- Defina uma meta temporária para todas as contas pelo Telegram ou pelo Windows. Antecipe o consumo em 30, 60 ou 120 minutos se desejar.
+- Cole no editor do Telegram um alerta com horário UTC e confira a data local antes de aplicar.
+- As metas individuais continuam salvas. A previsão expira sem alterar saldos, resgatar créditos ou gerar tarefas.
+
 ## 1.32.0 · Sincronização de tópicos
 
 - O bot fecha tópicos de conversas arquivadas e reabre os que ele mesmo fechou quando a conversa volta ao Desktop.

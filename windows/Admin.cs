@@ -35,6 +35,8 @@ namespace Telecode {
         public string warning { get; set; }
     }
     public sealed class PanelData {
+        public string forecast { get; set; }
+        public bool hasForecast { get; set; }
         public string cycleHours { get; set; }
         public bool cycleManual { get; set; }
         public bool cycleEnabled { get; set; }
@@ -154,6 +156,9 @@ namespace Telecode {
                 Label("Counts").Text = "Ativas · " + panel.rows.Length + "      Com envio · " +
                     panel.rows.Count(x=>x.granted) + "      Arquivadas · " + (all.Length-panel.rows.Length);
                 Fill("AccountList",all);
+                Label("ForecastInfo").Text = panel.forecast ?? "Sem previsão ativa";
+                Btn("ClearForecast").IsEnabled = panel.hasForecast;
+                Find<TextBox>("ForecastTime").Clear();
                 var hours = panel.cycleHours.Split(' ');
                 Find<TextBox>("CycleStart").Text = hours[0];
                 Find<TextBox>("CycleEnd").Text = hours[1];
@@ -576,6 +581,16 @@ namespace Telecode {
                 Label("DeadlineHint").Text = mode == 1 ? "DD/MM/AAAA HH:MM · horário local do PC" :
                     mode == 2 ? "De 1 a 167 horas antes da renovação semanal" : "Sem antecipação. Salve para remover um prazo.";
             };
+            Bind("ClearForecast",()=>Change("forecast_clear","",null,null,
+                "Remover a previsão geral e manter os prazos individuais?"));
+            Bind("SaveForecast",()=>{
+                var date = Input("ForecastTime");
+                var margin = new []{0,30,60,120}[Math.Max(0,ListBoxFor("ForecastMargin").SelectedIndex)];
+                return Change("forecast_set",date+"|"+margin,null,null,
+                    "Aplicar a todas as contas ativas, inclusive futuras, em todos os projetos?\n\n" +
+                    "Reset previsto · "+date+"\nAntecipação · "+margin+" min\n\n" +
+                    "A previsão substitui a anterior e expira no horário informado. Prazos individuais anteriores prevalecem.");
+            });
             Bind("SaveDeadline",()=>Change("deadline",Input("Deadline"),Selected("AccountList")));
             ListBoxFor("GroupList").SelectionChanged += async (s,e)=>{
                 var selected = Selected("GroupList");

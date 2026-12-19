@@ -117,6 +117,8 @@ def limit_card(status, now=None, *, dates=True, compact=False, show_pace=True):
         lines += ["", "🎯 Prazo de consumo", "Termina " + _time(status.target, now, dates)]
     if not compact and status.goal and not status.overdue:
         lines += ["", *_pace(status.goal, now, dates)]
+    if getattr(status, "forecast_until", None) and week:
+        lines.append(f"🌐 Reset previsto · {datetime.fromtimestamp(status.forecast_until):%d/%m %H:%M} · sem confirmação")
     if not compact and status.target and week:
         source = "observado" if status.measured else "inicial"
         lines.append("")

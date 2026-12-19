@@ -94,6 +94,7 @@ class Availability:
     goal: Goal | None = None
     overdue: bool = False
     window_lines: int = 0
+    forecast_until: int | None = None
 
 
 @dataclass(frozen=True)

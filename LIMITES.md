@@ -86,6 +86,14 @@ O total soma as taxas individuais das contas com metas calculáveis. O painel di
 
 A sobra prevista usa o ritmo dinâmico abaixo, com referência inicial de 48h e suavização. Por isso pode divergir da comparação com as últimas 24h. O aviso de risco segue **Permissões → Alertas do Desktop** e o controle de repetição por conta e prazo. O Telegram privado detalha a meta e a bandeja mostra a previsão sem identificar a conta. Confira o [gráfico de metas](CONSUMO.md#metas).
 
+### Prazo geral para reset previsto
+
+Uma previsão é uma meta de planejamento, sem garantia de recarga. Ela vale até o instante previsto para todas as contas ativas do pareamento, inclusive as ativadas nesse período, em todos os projetos. Contas sem leitura semanal válida não recebem projeções. A previsão não concede acesso a contas, não ativa a troca automática e não cria tarefas.
+
+A prioridade, as metas de consumo, os gráficos de ritmo e os alertas usam o prazo mais próximo entre a renovação semanal, a meta individual e o horário previsto menos a margem escolhida. Se ainda houver saldo quando a margem começar, a meta geral fica vencida até o horário previsto. Depois, as contas seguem suas próprias metas e renovações, mesmo se o anúncio não se concretizar.
+
+Uma recarga semanal antecipada detectada entre duas leituras próximas após configurar a previsão, sem variação no número de créditos, encerra a meta geral apenas para essa conta. É uma inferência local. A renovação de 5h, o recebimento de créditos e o uso identificado de um reset bancado não encerram a meta geral. Nenhum saldo real é alterado pelo Telecode.
+
 ### Prazo e ritmo por conta
 
 No Windows, abra **Contas e tópicos → Limites** e veja **Ritmo semanal** abaixo dos saldos de cada conta. No Telegram, em **/limites**, a linha `🎯 ───●┼──── 🟡 0,75× · +20h` compara o ritmo observado à meta da conta. O centro representa 1×. À esquerda há risco de sobra e à direita o saldo pode acabar cedo. Verde indica até 10% de diferença, amarelo e laranja indicam desvios e vermelho destaca extremos ou capacidade insuficiente. **+20h** indica que faltariam vinte horas para consumir o saldo no prazo. **−20h** indica esgotamento vinte horas antes. O sinal positivo representa uma projeção, sem transferência de saldo para a semana seguinte.

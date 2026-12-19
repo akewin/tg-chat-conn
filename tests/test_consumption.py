@@ -34,6 +34,85 @@ class Consumption(unittest.IsolatedAsyncioTestCase):
         page = await self.click(self.keys(options)["🎯 Prazos de consumo"])
         return self.keys(await self.click(next(v for k, v in self.keys(page).items() if "Business" in k)))
 
+    async def test_global_forecast_private_confirmation_and_removal(self):
+        from core import reset_plan
+        async def menu_page():
+            options = await self.click(self.keys(await self.command("/accounts"))["⚙️ Opções de contas"])
+            page = await self.click(self.keys(options)["🎯 Prazos de consumo"])
+            return await self.click(self.keys(page)["🌐 Reset geral"])
+        page = await menu_page()
+        await self.click(self.keys(page)["📅 Definir previsão"])
+        stamp = (int(time.time()) // 60 + 240) * 60
+        text = time.strftime(FORMAT + " UTC", time.gmtime(stamp))
+        review = await self.command(text)
+        self.assertIsNone(reset_plan.read(*self.args))
+        review = await self.click(self.keys(review)["Antecipar 60 min"])
+        self.assertIn(reset_plan.label(stamp-3600), review.args[0])
+        await self.click(self.keys(review)["✅ Aplicar a todas"])
+        event = reset_plan.read(*self.args)
+        self.assertEqual(event["target"], stamp-3600)
+        with self.assertRaises(DesktopError):
+            reset_plan.save(*self.args, None, stamp)
+        page = await self.click(self.keys(await menu_page())["Remover previsão"])
+        self.assertEqual(reset_plan.read(*self.args), event)
+        await self.click(self.keys(page)["Confirmar remoção"])
+        self.assertIsNone(reset_plan.read(*self.args))
+        self.b.start_turn.assert_not_called()
+
+    def test_announcement_parser(self):
+        from core.reset_plan import parse_time
+        from datetime import timezone
+        stamp = datetime(2026,12,20,tzinfo=timezone.utc).timestamp()
+        text = "⚠️ 93% chance of a Codex reset by Dec 20, 00:00 UTC\nhttps://example.invalid"
+        self.assertEqual(parse_time(text, stamp-7200), stamp)
+        self.assertEqual(parse_time("20/12/2026 00:00 UTC", stamp-7200), stamp)
+        self.assertEqual(parse_time("Codex reset by Jan 1, 00:00 UTC", stamp+11*86400), stamp+12*86400)
+        for invalid in (text+text, "https://example.invalid", "tomorrow by 4pm PST", "35/12/2026 12:00"):
+            with self.assertRaises(DesktopError):
+                parse_time(invalid, stamp-7200)
+        with self.assertRaises(DesktopError):
+            parse_time(text, stamp)
+
+    async def test_shared_target_priority_renewals_and_fallback(self):
+        from core import reset_plan
+        now = int(time.time()) + 5
+        first, second = self.accounts[:2]
+        own = configure(*self.args, first, None, "fixed", datetime.fromtimestamp(now+1800).strftime(FORMAT))
+        recurring = configure(*self.args, second, None, "lead", "24")
+        forecast = reset_plan.save(*self.args, None, now+7200, 30)
+        bucket = self.b.data["rateLimitsByLimitId"]["codex"]
+        week, short = bucket["primary"], bucket["secondary"]
+        week.update(resetsAt=now+4*86400, usedPercent=70)
+        short.update(resetsAt=now+120, usedPercent=70)
+        def read(row, delta):
+            return observed(*self.args, row.tag, self.b.data, now+delta)
+        self.assertEqual(read(first, 1).target, own[1])
+        self.assertEqual(read(second, 1).target, forecast["target"])
+        short.update(resetsAt=now+18120, usedPercent=0)
+        self.assertEqual(read(second, 150).target, forecast["target"])
+        self.assertEqual(read(first, 150).target, own[1])
+        week.update(usedPercent=0)
+        self.assertEqual(read(second, 200).target, week["resetsAt"]-86400)
+        week.update(usedPercent=70)
+        configure(*self.args, first, own, "off", "")
+        self.assertEqual(read(first, 250).target, forecast["target"])
+        self.assertTrue(read(first, 5500).overdue)
+        self.assertEqual(read(first, 7200).target, week["resetsAt"])
+        self.assertEqual(current(*self.args, second.tag), recurring)
+        self.assertIsNone(current(*self.args, first.tag))
+
+    async def test_forecast_removal_suppresses_stale_alert_and_margin_is_bounded(self):
+        from core import reset_plan
+        from core.consumption import risk_notice
+        now = int(time.time())
+        with self.assertRaises(DesktopError):
+            reset_plan.save(*self.args, None, now+900, 30)
+        event = reset_plan.save(*self.args, None, now+900)
+        status = observed(*self.args, self.row.tag, self.b.data, now+1)
+        self.assertTrue(risk_notice(*self.args, self.row.tag, status))
+        reset_plan.save(*self.args, event, None)
+        self.assertFalse(risk_notice(*self.args, self.row.tag, status))
+
     async def test_only_telegram(self):
         await self.click((await self.options())["📅 Data fixa"])
         stamp = datetime.fromtimestamp(time.time() + 7200).strftime(FORMAT)

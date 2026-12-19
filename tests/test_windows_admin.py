@@ -64,6 +64,20 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         await self.call("cycle_remove", updated)
         self.assertFalse((await self.call("panel"))["rows"][0]["cycle"])
 
+    async def test_forecast_rejects_stale_revision(self):
+        import time
+        panel = await self.call("panel")
+        self.assertFalse(panel["hasForecast"])
+        date = time.strftime("%d/%m/%Y %H:%M UTC", time.gmtime(time.time()+86400))
+        await self.call("forecast_set", panel, date+"|60")
+        updated = await self.call("panel")
+        self.assertTrue(updated["hasForecast"])
+        self.assertIn("Meta geral", updated["forecast"])
+        with self.assertRaises(admin.PanelError):
+            await self.call("forecast_clear", panel)
+        await self.call("forecast_clear", updated)
+        self.assertFalse((await self.call("panel"))["hasForecast"])
+
     async def test_deadline_revision_and_remove(self):
         panel = await self.call("panel")
         ref = panel["rows"][0]["refId"]

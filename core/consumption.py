@@ -8,6 +8,7 @@ import re
 import sqlite3
 import time
 
+from core import reset_plan
 from core.desktop_rpc import DesktopError
 from core.limit_display import WEEKLY_USE_HOURS, availability, codex_bucket, _window
 
@@ -41,7 +42,7 @@ def describe(plan):
 
 
 @contextmanager
-def record(gate, owner, scope, tag, now, root=None):
+def record(gate, owner, scope, tag, now, root=None, *, with_reset=False):
     from core.usage_profiles import catalog_path, verify_scope
     verify_scope(gate, owner, scope)
     path = catalog_path(scope, root).with_suffix(".pace.sqlite")
@@ -49,8 +50,8 @@ def record(gate, owner, scope, tag, now, root=None):
     if path.resolve() != path or (path.exists() and path.stat().st_nlink != 1):
         raise DesktopError("Pasta de previsões indisponível.")
 
-    def proof(payload):
-        return gate.usage_catalog_proof(owner, "pace:v1:" + scope, [tag, payload])
+    def proof(payload, key=tag):
+        return gate.usage_catalog_proof(owner, "pace:v1:" + scope, [key, payload])
 
     with closing(sqlite3.connect(path, timeout=1)) as db, db:
         db.execute("PRAGMA trusted_schema=OFF")
@@ -77,7 +78,13 @@ def record(gate, owner, scope, tag, now, root=None):
         prune(state, now)
         if "cycle_log" in state:
             state["cycle_log"] = [e for e in state["cycle_log"] if e["at"] >= now - 90 * 86400]
-        yield state
+        if with_reset:
+            shared = db.execute("SELECT payload, mac FROM pace WHERE tag=?", (reset_plan.KEY,)).fetchone()
+            if shared and not hmac.compare_digest(shared[1], proof(shared[0], reset_plan.KEY)):
+                raise DesktopError("A assinatura da previsão geral não confere.")
+            yield state, json.loads(shared[0]) if shared else None
+        else:
+            yield state
         verify_scope(gate, owner, scope)
         payload = json.dumps(state, separators=(",", ":"), allow_nan=False)
         if not state:
@@ -105,6 +112,8 @@ def _recoverable_target(state, now):
         if abs(reset - end) > 300 or not balance:
             break
         target = samples.get(stamp)
+        if stamp == state.get("forecast_sample"):
+            return None
         if target and target < reset:
             return target if stamp < target <= now and target % 60 == 0 else None
     return None
@@ -222,12 +231,14 @@ def observed(gate, owner, scope, tag, data, now, *, root=None):
             week, end = _window(item, now)
             if week is not None and end and end > now:
                 try:
-                    with record(gate, owner, scope, tag, now, root) as state:
+                    with record(gate, owner, scope, tag, now, root, with_reset=True) as (state, shared):
                         other = bucket.get("secondary" if key == "primary" else "primary")
                         short = (_window(other, now)[0] if isinstance(other, dict)
                                  and other.get("windowDurationMins") == 300 else None)
                         from core.reset_history import observe
+                        previous = state.get("sample")
                         event = observe(state, availability(data, now), now)
+                        reset_plan.settle(state, shared, event, previous, now)
                         if event:
                             # Guardar os dois lados mesmo dentro do intervalo de amostragem.
                             history = state.setdefault("history", [])
@@ -237,7 +248,8 @@ def observed(gate, owner, scope, tag, data, now, *, root=None):
                             if not history or history[-1][0] < int(now):
                                 history.append([int(now), week, end, short])
                         hours, measured = estimate(state, week, end, now, short)
-                        target = effective_target(state.get("plan"), end)
+                        individual = effective_target(state.get("plan"), end)
+                        target = reset_plan.target(state, shared, individual, now)
                         from core.usage_goals import recent, window_share
                         history = state["history"]
                         resets = state.setdefault("short_resets", {})
@@ -245,10 +257,17 @@ def observed(gate, owner, scope, tag, data, now, *, root=None):
                             resets[str(int(now))] = _window(other, now)[1]
                         status = availability(data, now, target=target, hours_full=hours, measured=measured,
                                               actual=recent(history, now), share=window_share(history, resets))
+                        if target != individual:
+                            from dataclasses import replace
+                            note = datetime.fromtimestamp(shared["until"]).strftime("%d/%m %H:%M")
+                            status = replace(status, forecast_until=shared["until"],
+                                             text=status.text + f"\n🌐 Reset previsto · {note} · sem confirmação")
                         if status.goal and history and history[-1][0] == int(now):
                             samples = state.setdefault("goals", [])
                             if not samples or samples[-1][0] != int(now):
                                 samples.append([int(now), int(status.goal.start), target])
+                                if target != individual:
+                                    state["forecast_sample"] = int(now)
                         return status
                 except (sqlite3.Error, OSError, ValueError, TypeError, DesktopError):
                     from core.usage_profiles import verify_scope
@@ -262,12 +281,12 @@ def risk_notice(gate, owner, scope, tag, status, *, sent=False):
     now = time.time()
     if not status or not status.risk or not status.target:
         return False
-    with record(gate, owner, scope, tag, now) as state:
+    with record(gate, owner, scope, tag, now, with_reset=True) as (state, shared):
         end = state.get("end")
         if not end or end <= now:
             return False
         plan = state.get("plan")
-        target = effective_target(plan, end)
+        target = reset_plan.target(state, shared, effective_target(plan, end), now)
         marker = "notified_overdue" if status.overdue else "notified"
         if (target != status.target or status.overdue != (target <= now)
                 or abs(state.get(marker, 0) - target) < 60):

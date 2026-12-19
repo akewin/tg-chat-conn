@@ -472,12 +472,15 @@ class Alerts:
                     if status.remaining[0] == 0:
                         text += "\n🟠 Aguarde a renovação das 5h."
                     else:
-                        text += "\n⚡ Prioridade de uso até zerar ou renovar a semana."
+                        text += ("\n⚡ Prioridade temporária até o horário previsto." if status.forecast_until
+                                 else "\n⚡ Prioridade de uso até zerar ou renovar a semana.")
                 elif notify:
                     due = renewal(status.target, time.time())
                     text += f"\n\nSaldo semanal · {status.remaining[1]:g}%\nPrazo {due}\n\n{status.risk}"
                     if getattr(status, "goal", None):
                         text += "\n\n" + "\n".join(status.goal.lines(time.time()))
+                if notify and getattr(status, "forecast_until", None):
+                    text += f"\n🌐 Reset previsto · {datetime.fromtimestamp(status.forecast_until):%d/%m %H:%M} · sem confirmação"
                 keyboard = quick_keys([[("👤 Contas", "accounts"), ("📊 Limites", "usage")]])
             try:
                 copy = copy_allowed(service.gate, owner)

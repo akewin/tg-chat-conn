@@ -136,7 +136,8 @@ async def account_emails(gate, owner, scope, accounts, visible, *, limits=None, 
                     if limits is not None:
                         cached = display_cache.get(row.tag) if display_cache is not None else None
                         if (cached and time.monotonic() < cached[0]
-                                and all(not t or t > time.time() for t in (*cached[1].resets, cached[1].expiry))
+                                and all(not t or t > time.time() for t in (*cached[1].resets, cached[1].expiry,
+                                                                        getattr(cached[1], "forecast_until", None)))
                                 and (cached[1].overdue or not cached[1].target or cached[1].target > time.time())):
                             verify_scope(gate, owner, scope)
                             limits[row.tag] = cached[1]

@@ -745,6 +745,9 @@ async def dispatch(update, context):
             if action == "active_status":
                 return await show_status(update, context, tid)
             return await show_history(update, context, tid)
+        if action == "reset_plan":
+            from bot.account_names import shared_deadline
+            return await shared_deadline(update, context, panel, *args)
         if action == "deadlines":
             return await show_aliases(update, context, panel, *args, deadlines=True)
         if action == "deadline":

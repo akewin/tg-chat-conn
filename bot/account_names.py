@@ -3,6 +3,7 @@
 import time
 from dataclasses import replace
 
+from core import reset_plan
 from core.command_names import command_ref
 from core.consumption import configure, current, describe
 from bot.desktop_ui import ACCOUNTS, HOME
@@ -45,8 +46,11 @@ async def show_aliases(update, context, panel, page=0, *, deadlines=False):
         buttons.append(("Próximas", (action, page + 1)))
     buttons.extend([ACCOUNTS, HOME])
     if deadlines:
-        return await panel(update, context, "🎯 Prazos de consumo\n\nEscolha uma conta. O prazo muda a prioridade, "
-                           "sem alterar a renovação real nem gerar consumo.", buttons)
+        event = reset_plan.read(service.gate, owner, scope)
+        buttons.insert(0, ("🌐 Reset geral", ("reset_plan", scope, event, "menu")))
+        return await panel(update, context, "🎯 Prazos de consumo\n\n🌐 " + reset_plan.summary(event)
+                           + "\n\nEscolha uma conta ou defina uma meta temporária para todas. "
+                           "O prazo muda a prioridade sem alterar a renovação real nem gerar consumo.", buttons)
     notice = ("Escolha uma conta para definir, alterar ou remover o nome curto." if rows
               else f"Cadastre uma conta em {command_ref('accounts')} para escolher um nome curto.")
     await panel(update, context, "✏️ Apelidos das contas\n\n" + notice, buttons)
@@ -100,6 +104,58 @@ async def finish_alias(update, context, panel, scope, row, text=None):
                 [("✏️ Outros apelidos", ("aliases",)), ACCOUNTS, HOME])
 
 
+async def shared_deadline(update, context, panel, scope, expected, action, stamp=None, minutes=0):
+    gate = context.bot_data["desktop"].gate
+    owner = update.effective_user.id
+    cancel = ("Cancelar", ("deadlines",))
+    try:
+        rows = list_accounts(gate, owner, scope)
+        if expected != reset_plan.read(gate, owner, scope):
+            raise DesktopError(reset_plan.STALE)
+        header = f"🌐 Reset geral · {len(rows)} contas ativas\n\n"
+        if action == "menu":
+            buttons = [("📅 Definir previsão", ("reset_plan", scope, expected, "edit"))]
+            if expected:
+                buttons.append(("Remover previsão", ("reset_plan", scope, expected, "remove")))
+            return await panel(update, context, header + reset_plan.summary(expected)
+                               + "\n\nVale em todos os projetos, inclusive para contas ativadas até o horário previsto. "
+                               "A meta individual mais próxima continua valendo. Nenhum crédito será usado.",
+                               buttons + [("Voltar", ("deadlines",))])
+        if action == "edit":
+            await panel(update, context, header + "Envie a data no horário do PC (DD/MM/AAAA HH:MM) ou acrescente UTC. "
+                        "Também pode colar o alerta com “Codex reset by Dec 20, 00:00 UTC”.\n\n"
+                        "Responda em até 5 minutos. O bot não abre links nem envia o aviso ao Codex.", [cancel])
+            context.user_data["editing_deadline"] = scope, None, "shared", expected, time.monotonic() + EDIT_SECONDS
+            return
+        if action == "remove" and expected:
+            return await panel(update, context, header + "Remover a previsão geral? As metas individuais continuam intactas.",
+                               [("Confirmar remoção", ("reset_plan", scope, expected, "save")), cancel])
+        if action == "review":
+            now = time.time()
+            if isinstance(stamp, str):
+                stamp = reset_plan.parse_time(stamp, now)
+            event = dict(until=stamp, target=stamp-minutes*60)
+            buttons = [("✅ Aplicar a todas", ("reset_plan", scope, expected, "save", stamp, minutes))]
+            for margin in (0, 30, 60, 120):
+                if stamp - margin*60 > now:
+                    label = f"Antecipar {margin} min" if margin else "Sem margem"
+                    buttons.append((("✓ " if minutes == margin else "") + label,
+                                    ("reset_plan", scope, expected, "review", stamp, margin)))
+            return await panel(update, context, header + reset_plan.summary(event)
+                               + time.strftime("\nHorário UTC · %d/%m/%Y %H:%M", time.gmtime(stamp))
+                               + "\n\n⚠️ Previsão sem garantia. A meta termina no horário previsto, mesmo sem reset. "
+                               "A renovação real e as metas individuais ficam preservadas.", buttons + [cancel])
+        if action != "save":
+            raise DesktopError(reset_plan.STALE)
+        event = reset_plan.save(gate, owner, scope, expected, stamp, minutes)
+        context.bot_data.pop("account_display", None)
+        context.bot_data.pop("capacity", None)
+        result = "✅ Prioridade atualizada\n\n" + reset_plan.summary(event) + f"\n\nConfira {command_ref('usage')}."
+    except DesktopError as exc:
+        result = "⚠️ Nada alterado\n\n" + str(exc)
+    return await panel(update, context, result, [("🎯 Prazos de consumo", ("deadlines",)), ACCOUNTS, HOME])
+
+
 async def deadline_menu(update, context, panel, scope, row, mode=None, expected=None):
     gate = context.bot_data["desktop"].gate
     owner = update.effective_user.id
@@ -129,6 +185,8 @@ async def deadline_menu(update, context, panel, scope, row, mode=None, expected=
 
 
 async def finish_deadline(update, context, panel, scope, row, mode, expected, text):
+    if mode == "shared":
+        return await shared_deadline(update, context, panel, scope, expected, "review", text)
     service = context.bot_data["desktop"]
     owner = update.effective_user.id
     try:

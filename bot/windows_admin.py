@@ -85,6 +85,8 @@ async def manage(req):
                     and saved["thread_id"] not in exclusive and saved.get("tree"))
 
     # Identificadores opacos e descartáveis. Uma posição da lista nunca identifica a conta.
+    from core import reset_plan
+    forecast = reset_plan.read(gate, owner, scope)
     plans = {a.tag: current_plan(gate, owner, scope, a.tag) for a in accounts}
     threshold = prefs.get("capacity_threshold", 0)
     # Uma troca de emoji não invalida o painel. Conta, sessão, versão e permissões continuam na prova.
@@ -96,7 +98,7 @@ async def manage(req):
     cycle_on, hours, eligible, chosen, manual, cycle_rev = cycles.settings(service, owner)
     revision = gate.usage_catalog_proof(owner, "windows:v1:" + scope,
         [key, enabled, auto, restoring, cycle_rev, selected, prefs.get("priority_threads", []), prefs["names"], read_catalog(gate, owner, scope),
-         [a.tag for a in accounts], revision_group, list(local), plans, threshold, prefs.get("exclusive_chats", {})])
+         [a.tag for a in accounts], revision_group, list(local), plans, forecast, threshold, prefs.get("exclusive_chats", {})])
     ids = {account_proof(service, owner, scope, r): r for r in routes}
     archived = {account_proof(service, owner, scope, r): r for r in archived_routes(service, owner)}
     deadline_ids = {gate.usage_catalog_proof(owner, "deadline:" + scope, a.tag): a for a in accounts}
@@ -144,7 +146,8 @@ async def manage(req):
                 pass
         job = (group or {}).get("job")
         lines, events = cycles.overview(service, owner, eligible, chosen)
-        return dict(cycleManual=manual, cycleEnabled=cycle_on, cycleHours=hours,
+        return dict(forecast=reset_plan.summary(forecast), hasForecast=bool(forecast),
+                    cycleManual=manual, cycleEnabled=cycle_on, cycleHours=hours,
                     cycleDetails="\n\n".join(lines) or "Nenhuma conta autorizada para ciclos.",
                     cycleLog=cycles.history(events, limit=None), revision=revision, threshold=threshold, rows=rows, archived=inactive, linked=bool(group), plain=bool(group and group.get("plain")),
                     groups=[dict(id=k, name=names.get(int(k), "Grupo indisponível · …" + k[-4:])) for k in local] +
@@ -219,6 +222,21 @@ async def manage(req):
         require(value in ("0","10","20","30","40","50"))
         capacity_threshold(gate, owner, scope, int(value))
         return dict(message="Alerta de capacidade atualizado.")
+    if action in ("forecast_set", "forecast_clear"):
+        try:
+            stamp, minutes = None, 0
+            if action == "forecast_set":
+                date, _, margin = value.partition("|")
+                require(margin in ("0", "30", "60", "120"))
+                stamp = reset_plan.parse_time(date, time.time())
+                minutes = int(margin)
+            else:
+                require(forecast is not None)
+            updated = reset_plan.save(gate, owner, scope, forecast, stamp, minutes)
+        except DesktopError as exc:
+            raise PanelError("Confira a previsão e atualize o painel." if str(exc) not in
+                             (reset_plan.INVALID, reset_plan.STALE) else str(exc)) from None
+        return dict(message=reset_plan.summary(updated))
     if action == "deadline":
         account = deadline_ids.get(data.get("refId"))
         require(account)

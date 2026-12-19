@@ -150,6 +150,22 @@
                     </WrapPanel>
                   </StackPanel></Border>
                   <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock FontWeight="SemiBold" Text="Reset geral · todas as contas"/>
+                    <TextBlock Name="ForecastInfo" TextWrapping="Wrap" Margin="0,5" Foreground="#126961"/>
+                    <TextBlock FontSize="12" Foreground="#475970" TextWrapping="Wrap" Text="DD/MM/AAAA HH:MM no PC ou com UTC no final. A meta mais próxima prevalece."/>
+                    <WrapPanel Margin="0,6,0,0">
+                      <TextBox Name="ForecastTime" Width="172" Padding="7" MaxLength="20" Margin="0,0,8,6"/>
+                      <ComboBox Name="ForecastMargin" SelectedIndex="0" Padding="7" Width="136" Margin="0,0,8,6">
+                        <ComboBoxItem Content="Sem margem"/>
+                        <ComboBoxItem Content="30 min antes"/>
+                        <ComboBoxItem Content="1 hora antes"/>
+                        <ComboBoxItem Content="2 horas antes"/>
+                      </ComboBox>
+                      <Button Name="SaveForecast" Content="Aplicar a todas"/>
+                      <Button Name="ClearForecast" Content="Remover"/>
+                    </WrapPanel>
+                  </StackPanel></Border>
+                  <Border Style="{StaticResource Card}"><StackPanel>
                     <TextBlock FontWeight="SemiBold" Text="Prazo de consumo da conta selecionada"/>
                     <DockPanel Margin="0,7,0,4">
                       <ComboBox Name="DeadlineMode" DockPanel.Dock="Left" Padding="7" Width="165">
