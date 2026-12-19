@@ -1,5 +1,10 @@
 # Telecode AI
 
+## 1.30.4 · Verificação antes do envio
+
+- Se o Windows falhar temporariamente ao consultar os processos ou ler o Codex, o bot repete a verificação uma vez, sem reenviar a mensagem.
+- O aviso distingue arquivo ausente, bloqueio de leitura, acesso negado e mudança do executável. Uma conversa livre ainda exige validação no momento da confirmação.
+
 ## 1.30.1 · Conversas vinculadas
 
 - O acompanhamento pode liberar uma conversa enquanto o PC trabalha em outra quando o vínculo usa um segmento anterior já protegido contra escrita.

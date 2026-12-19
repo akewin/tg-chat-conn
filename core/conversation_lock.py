@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
@@ -60,7 +61,7 @@ def _build(path, identity):
     # Não memorizar uma leitura que atravessou uma atualização do executável.
     with path.open("rb") as handle:
         if _identity(os.fstat(handle.fileno())) != identity:
-            raise ClientCheckError("client_io")
+            raise ClientCheckError("client_changed")
         sha = hashlib.sha256()
         # Reduzir chamadas de leitura em instalações grandes, sem pular bytes.
         buffer = memoryview(bytearray(4 * 1024 * 1024))
@@ -68,7 +69,7 @@ def _build(path, identity):
             sha.update(buffer[:size])
         digest = sha.hexdigest()
         if _identity(os.fstat(handle.fileno())) != identity:
-            raise ClientCheckError("client_io")
+            raise ClientCheckError("client_changed")
         return _BUILDS.get(digest)
 
 
@@ -79,7 +80,7 @@ def _validated_build(item):
     identity = _identity(path.stat())
     version = _build(path, identity)
     if _identity(path.stat()) != identity:
-        raise ClientCheckError("client_io")
+        raise ClientCheckError("client_changed")
     return version
 
 
@@ -96,7 +97,12 @@ class ClientCheckError(DesktopError):
             "client_timeout": "O Windows demorou mais de 12 segundos para listar os processos.",
             "client_inventory": "Não foi possível listar os processos do Codex após nova consulta.",
             "client_version": "Versão do Codex não validada. Confira as atualizações do Telecode AI no PC.",
-            "client_io": "Falha ao consultar os processos ou ler um executável do Codex.",
+            "client_launch": "O Windows não iniciou a consulta dos processos do Codex.",
+            "client_missing": "Um executável do Codex não foi encontrado durante a verificação.",
+            "client_denied": "O Windows negou acesso a um executável do Codex.",
+            "client_sharing": "Outro processo bloqueou a leitura de um executável do Codex.",
+            "client_changed": "Um executável do Codex mudou durante a verificação.",
+            "client_read": "O Windows não conseguiu ler um executável do Codex.",
         }.get(self.stage, _UNVERIFIED)
 
 
@@ -107,13 +113,16 @@ def check_clients(child):
         try:
             return _inventory(child)
         except ClientCheckError as exc:
-            if attempt or exc.stage not in ("client_inventory", "client_path"):
+            if attempt or exc.stage not in ("client_inventory", "client_path", "client_missing",
+                                             "client_sharing", "client_read", "client_launch"):
                 raise
+            time.sleep(0.25)
 
 
 def _inventory(child):
     if os.name != "nt":
         raise DesktopError(_UNVERIFIED)
+    reading = False
     try:
         shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         result = subprocess.run(
@@ -125,6 +134,7 @@ def _inventory(child):
         if not isinstance(paths, list) or not paths:
             raise ClientCheckError("client_inventory")
         # Pode haver várias instalações locais do daemon, cada uma com seu binário.
+        reading = True
         with ThreadPoolExecutor(max_workers=3) as pool:
             # Python 3.14 limita o trabalho enfileirado se uma versão for recusada.
             if not all(pool.map(_validated_build, paths, buffersize=3)):
@@ -134,8 +144,18 @@ def _inventory(child):
         raise ClientCheckError({2: "client_exit", 3: "client_path"}.get(exc.returncode, "client_inventory")) from None
     except subprocess.TimeoutExpired:
         raise ClientCheckError("client_timeout") from None
-    except OSError:
-        raise ClientCheckError("client_io") from None
+    except OSError as exc:
+        if not reading:
+            stage = "client_launch"
+        elif getattr(exc, "winerror", None) in (32, 33):
+            stage = "client_sharing"
+        elif isinstance(exc, FileNotFoundError):
+            stage = "client_missing"
+        elif isinstance(exc, PermissionError):
+            stage = "client_denied"
+        else:
+            stage = "client_read"
+        raise ClientCheckError(stage) from None
     except (subprocess.SubprocessError, ValueError, TypeError, KeyError):
         raise ClientCheckError("client_inventory") from None
 

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidatePattern('^\d{1,4}\.\d{1,4}\.\d{1,4}$')][string]$Version = '1.30.1',
+    [ValidatePattern('^\d{1,4}\.\d{1,4}\.\d{1,4}$')][string]$Version = '1.30.4',
     [ValidatePattern('^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+$')][string]$Repository = 'akewin/tg-chat-conn',
     [switch]$NewPublisher,
     [switch]$TestUI,

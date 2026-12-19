@@ -74,7 +74,11 @@ A versão 1.30.0 reconhece também o executável assinado do VS Code 26.1215.400
 
 A partir da 1.26.1, a lista de versões aceitas também inclui o daemon 0.179.0 x64. A assinatura da OpenAI e o SHA-256 foram conferidos. A [trava de escrita](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/rollout/src/writer_lock.rs) separa a aquisição por conversa e acrescenta uma operação de reparo. A [retomada](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/thread-store/src/local/live_writer.rs) continua protegida. Os testes conferiram a disputa com Desktop e VS Code e os turnos originais recebidos pelo modelo simulado.
 
-O acompanhamento confere os processos do Codex a cada cinco segundos. O código antigo registrava apenas a etapa de verificação de processos. A partir da 1.26.0 o recibo diferencia tempo excedido, executor ausente, caminho indisponível, versão não validada, falha de leitura e inventário inválido. Uma falha transitória de inventário ou de caminho permite uma segunda consulta completa. Se a validação falhar, o bot interrompe o acompanhamento e mantém as proteções. Nenhum prompt é repetido.
+**Conversa disponível e aviso “Nada enviado”**
+
+O indicador verde registra que a conversa estava livre na consulta. Ao confirmar, o bot também precisa identificar o executor e verificar os executáveis do Codex em execução no Windows. Em caso de falha, confira `/status` na mesma conversa. Se o pedido não foi aceito e o rascunho ainda estiver disponível, revise-o antes de confirmar novamente. Se houver recibo pendente, verifique o recibo antes de repetir o pedido.
+
+O acompanhamento confere os processos do Codex a cada cinco segundos. O código antigo registrava apenas a etapa de verificação de processos. A partir da 1.26.0 o recibo diferencia tempo excedido, executor ausente, caminho indisponível, versão não validada, falha de leitura e inventário inválido. Desde a versão 1.30.4, uma falha temporária ao iniciar a consulta, listar processos, obter o caminho ou ler o executável permite uma segunda consulta completa após 250 ms. Arquivo ausente e conflito de compartilhamento têm avisos próprios. Acesso negado ao arquivo, mudança de identidade durante a leitura e versão desconhecida bloqueiam a operação imediatamente. Se a validação falhar, o bot interrompe o acompanhamento e mantém as proteções. Nenhum prompt é repetido.
 
 Para revisar manualmente, abra o tópico original. Se o Codex recebeu o pedido e registrou uma interrupção antes da resposta final, pode já haver trabalho parcial. Evite reenviar o prompt.
 

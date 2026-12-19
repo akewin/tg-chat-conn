@@ -177,7 +177,7 @@ class Topic:
         pages = list(body_pages(content, 3100))
         index = min(index, len(pages) - 1)
         body = pages[index]
-        state = "🟢 Disponível" if self.view.method == "turn/start" else (
+        state = "🟢 Disponível · Codex verificado ao confirmar o envio" if self.view.method == "turn/start" else (
             "🔒 Em uso no PC" if self.view.availability == "busy" else "⚪ Leitura")
         if self.service.outbox.pending(self.tid):
             state = "🔒 Recibo pendente · confira /status"

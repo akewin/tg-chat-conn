@@ -248,7 +248,7 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
         elif choose_account:
             mode = "🟢 Disponível\nPara continuar, toque em Escolher conta de envio."
         elif revision.method == "turn/start":
-            mode = "🟢 Disponível\nDigite sua mensagem aqui. Você poderá revisá-la antes de enviar."
+            mode = "🟢 Disponível\nDigite sua mensagem para revisão. Ao confirmar, o bot verificará o Codex no PC."
             if revision.abort_stamp:
                 mode = "⏸ Turno interrompido. Confira o pedido abaixo. Você pode digitar uma correção ou continuar."
                 buttons.append(("🔄 Continuar tarefa", ("continue_task", revision)))

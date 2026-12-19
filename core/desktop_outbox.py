@@ -24,6 +24,7 @@ class Receipt:
             "running", "clients", "writer", "proxy", "identity", "events", "cancelled", "session",
             "rpc_closed", "rpc_turn", "rpc_invalid", "rpc_request",
             "client_path", "client_exit", "client_timeout", "client_inventory", "client_version", "client_io",
+            "client_launch", "client_missing", "client_denied", "client_sharing", "client_changed", "client_read",
         }
 
 
