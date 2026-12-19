@@ -2315,6 +2315,10 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         first = await self.create()
         await self.service.permission(42, self.service.routes(42)[0], True)
         await self.group("/account")
+        text = self.sent[max(self.sent)]["text"]
+        self.assertIn("✅ Modo atual\n📌 Conta fixa", text)
+        self.assertIn("A cada pedido, escolhe a conta mais prioritária com saldo.", text)
+        self.assertIn("Só troca se o saldo de 5h ou semanal zerar.", text)
         await self.topic_button("🔄 Trocar ao esgotar")
         mid, code = await self.topic_button("✅ Ativar nesta conversa")
         row = self.forum.group["topics"]["12"]
@@ -2328,6 +2332,9 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.forum.sessions[12].service.route.number, 1)
         self.assertEqual(self.forum.sessions[12].saved["tree"], first.saved["tree"])
         await self.group("/account")
+        text = self.sent[max(self.sent)]["text"]
+        self.assertIn("✅ Modo atual\n🔄 Trocar ao esgotar", text)
+        self.assertLess(text.index("📌 Manter a conta atual"), text.index("⚡ Sempre usar"))
         await self.topic_button("📌 Manter a conta atual")
         self.assertFalse(self.forum.group["topics"]["12"]["priority"])
         self.assertEqual(self.service.route.number, 2)
@@ -2376,6 +2383,8 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         page = await self.priority_menu()
         review = await self.click(self.keys(page)["⚡ Sempre usar a mais prioritária"])
         await self.click(self.keys(review)["✅ Ativar nesta conversa"])
+        await self.group("/conta")
+        self.assertIn("✅ Modo atual\n⚡ Sempre usar a mais prioritária", self.sent[max(self.sent)]["text"])
         source = await self.group("pedido")
         selected = self.forum.sessions[12]
         self.assertEqual(selected.saved["tree"], original["tree"])
