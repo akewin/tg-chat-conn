@@ -1,5 +1,12 @@
 # Telecode AI
 
+## 1.34.0 · Reserva semanal inteligente
+
+- Após uma recarga semanal observada, o agendador volta a verificar as contas elegíveis sem aguardar o vencimento anterior. Tentativas pendentes continuam protegidas.
+- Proteja até 15% da semana para a última janela de 5h. Ative em Opções de contas no privado ou em Contas no Windows.
+- Escolha um padrão e exceções por conta. O Telecode reduz a reserva se faltar tempo útil e considera os prazos antecipados e o ritmo das contas.
+- Receba avisos de bloqueio e liberação. Libere manualmente até a próxima renovação semanal, sem mudar a regra dos ciclos seguintes.
+
 ## 1.33.3 · Prazo individual após o reset
 
 - A conta mantém a data fixa futura mesmo ao zerar o saldo ou mudar de ciclo.

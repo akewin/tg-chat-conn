@@ -16,7 +16,7 @@ A primeira solicitação que usa a franquia de 5h após o vencimento inicia a pr
 - O bot usa a conta autorizada no cofre, uma pasta vazia e um turno temporário com o texto fixo `OK`, GPT-6 Luna e esforço baixo. Não abre o projeto, não usa /compact, não troca o perfil ativo do Desktop e não cria tópico. O modelo precisa estar disponível na conta. Os ciclos não resgatam resets.
 - Um saldo de 100% também pode indicar uma janela em uso. Duas leituras espaçadas devem indicar vencimento móvel, próximo a cinco horas de cada consulta. O bot só confirma o início se o vencimento se estabilizar depois do turno. Esse sinal é empírico e pode mudar. Uso simultâneo em outro cliente pode iniciar a janela no intervalo entre a consulta e o envio.
 - Uma janela ativa aguarda a renovação. Uso comum indisponível, modelo ausente, planos sem as duas janelas, créditos extras disponíveis ou desconhecidos, semanal com 1% ou menos e dados inconclusivos impedem o envio. A proteção se baseia no estado informado pelo servidor. Não existe reserva atômica de cota com outros clientes.
-- Uma execução em andamento adia os ciclos de todas as contas. Um recibo pendente adia apenas a conta do envio. Confira /status na conversa do envio original. A tentativa é registrada antes do turno e impede outra solicitação por pelo menos 5h e 10 segundos, inclusive após falha ou reinício. **Sem confirmação** indica que o resultado não foi comprovado.
+- Uma execução em andamento adia os ciclos de todas as contas. Um recibo pendente adia apenas a conta do envio. Confira /status na conversa do envio original. A tentativa é registrada antes do turno e impede outra solicitação por 5h e 10 segundos, inclusive após falha ou reinício. A única exceção exige envio anterior confirmado, recarga semanal antecipada observada em leituras próximas sem queda ou aumento de créditos, recuperação das 5h para 100% e nova confirmação de janela móvel. A previsão sozinha nunca basta. Com saldo semanal positivo observado após o esgotamento, o agendador reavalia a conta na próxima rodada dentro do horário autorizado, sem esperar a data antiga. As rodadas são sequenciais e aguardam o bot livre. **Sem confirmação** indica que o resultado não foi comprovado.
 - As tentativas e medições disponíveis ficam separadas por 90 dias no registro local assinado de consumo. As estatísticas de tokens das conversas não incluem sessões efêmeras. O saldo oficial já reflete o uso da automação. Com alertas do Desktop ligados, o privado recebe falhas, com repetição limitada, e um resumo do dia anterior quando houver tentativas nas contas selecionadas.
 
 ## Capacidade geral
@@ -53,6 +53,20 @@ Limite 5h esgotado
 📆 7d ██████░░░░ 60% · 5d
 ▸ Detalhes e metas
 ```
+
+## Reserva semanal inteligente
+
+A reserva começa desativada. Ao ativar, o padrão de 3% vale para contas atuais e futuras de todos os projetos do pareamento. Cada conta pode herdar o padrão, ter um teto de 1 a 15 pontos percentuais da cota semanal ou ficar de fora com 0%. As preferências individuais continuam salvas ao desativar o recurso. Veja [como configurar no Telegram](COMANDOS.md#reserva-semanal) e [no Windows](WINDOWS.md#administrar-contas-limites-e-tópicos-no-windows).
+
+O prazo efetivo é o menor entre a renovação, a meta individual e a previsão geral com margem ainda aplicável. A partir da próxima renovação de 5h informada pelo Codex, o Telecode projeta janelas consecutivas de cinco horas. A última começa estritamente antes do prazo. Se a renovação das 5h coincidir com o prazo ou cair depois dele, a reserva é liberada agora. A hora projetada pode mudar quando uma janela não é iniciada imediatamente. A liberação não agenda um envio.
+
+O saldo protegido é o menor entre o saldo semanal, o teto configurado e a quantidade estimada que cabe no tempo útil da última janela. O cálculo começa com 15 pontos por cinco horas e usa a proporção observada nos últimos 14 dias. Quando disponíveis, o ritmo histórico da conta e a média das últimas 24 horas reduzem esse teto. Por exemplo, entre as 21h e um prazo às 23h, o teto inicial é de 6 pontos. Uma meta de 3% protege 3 pontos, uma de 10% protege no máximo 6.
+
+Para janelas finais sobrepostas, o bot divide a velocidade somada das contas com observações recentes entre as concorrentes. Se a medição de ritmo estiver incompleta, reparte a estimativa de uma janela. Usa os últimos dados já observados de cada conta por até 30 minutos, por isso a primeira consulta pode ser parcial. O valor é recalculado nas próximas leituras. A liberação manual vale apenas para o vencimento semanal verificado. Uma nova renovação reativa a regra.
+
+Ao atingir a reserva, a conta deixa de disputar envios automáticos e o ciclo de 5h não inicia o turno de abertura. Uma conta fixa ou exclusiva continua vinculada e exige liberação para usar o saldo protegido. Na última janela, a conta elegível recebe prioridade adicional, preservando a precedência de prazos já vencidos. O gráfico de capacidade marca em roxo a parte reservada nas amostras coletadas desde a ativação. O saldo protegido não conta como gasto.
+
+O Telecode verifica a cota antes do turno. Um pedido pode gastar mais que o saldo livre, e o Desktop, o VS Code e outros clientes podem usar a mesma conta. A reserva não interrompe tarefas, não resgata créditos e não constitui uma trava do provedor. O monitor de alertas usa a preferência existente de avisos de contas e pode demorar até a próxima consulta para perceber uma transição.
 
 ## Disponibilidade e prioridade
 

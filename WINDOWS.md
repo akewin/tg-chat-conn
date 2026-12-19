@@ -20,6 +20,8 @@ Em **Consumo**, escolha o gráfico, a conta e o período. Clique em **Gerar grá
 
 ### Administrar contas, limites e tópicos no Windows
 
+- Em **Contas → Reserva semanal**, informe o percentual, clique em **Salvar padrão** e confirme **Ativar reserva**. Para ajustar somente a conta selecionada, use **Aplicar % à conta**, **Usar padrão** ou **Liberar neste ciclo**. O valor 0 exclui a conta da proteção. Atualize os limites para conferir o saldo livre e a previsão de liberação. O ícone na bandeja informa mudanças quando os alertas estão ativos. Veja [Reserva semanal inteligente](LIMITES.md#reserva-semanal-inteligente).
+
 Em **Contas e tópicos**, use as três abas sem precisar enviar comandos ao bot. O painel atua no projeto e no proprietário pareados. As consultas mantêm a conexão. Para gravar alterações o aplicativo pede uma parada segura, aguarda a fila ficar livre e volta a conectar se estava em execução. Se a parada for recusada, aguarde a tarefa terminar e tente novamente. Durante o cadastro o bot pode ficar pausado até a conclusão do login ou o tempo limite de dez minutos.
 
 - **Reset geral · todas as contas** na aba Contas aceita uma data futura local, um horário com `UTC`, `PST`, `PDT` ou `PT` e avisos como `amanhã às 16h PT`. Escolha a margem, clique em **Revisar horário**, confira a conversão para a hora do PC e confirme **Aplicar a todas**. O botão **Remover** cancela só a previsão. A meta vale em todos os projetos. Confira as [regras do prazo geral](LIMITES.md#prazo-geral-para-reset-previsto).

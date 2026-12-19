@@ -20,6 +20,7 @@ WINDOW = 18000
 DEFAULT = "07:00 03:00 1234567"
 DAYS = ("dom", "seg", "ter", "qua", "qui", "sex", "sáb")
 LABEL = {
+    "reserve": "❄️ Reserva semanal protegida",
     "active": "🟢 Ciclo em andamento", "short": "🟠 5h esgotadas", "week": "🔴 Semanal esgotado",
     "unknown": "⚪ Janela sem confirmação", "blocked": "🛡 Uso ou cobrança não confirmados",
     "unavailable": "⚪ Perfil, modelo ou conexão indisponível",
@@ -152,10 +153,52 @@ def state_for(service, owner, row, now):
     return record(service.gate, owner, row.scope, row.tag, now, None)
 
 
+def reset_since(state, stamp, now):
+    """A previsão isolada nunca autoriza uma nova tentativa."""
+    for event in reversed(state.get("resets", [])):
+        if event["at"] <= stamp or now - event["at"] > WINDOW:
+            break
+        if not stamp < event["since"] <= event["at"] <= now:
+            continue
+        before, after = event["before"], event["after"]
+        if ("early" in event["kinds"] and after[1] > before[1] and before[2] == after[2]
+                and event["at"] - event["since"] <= 1800):
+            # Distinguir uma recarga semanal de uma renovação normal
+            # simultânea a uma subida antecipada apenas nas 5h.
+            for t, _, end, *_ in reversed(state.get("history", [])):
+                if t == event["since"] and end > event["at"] + 60:
+                    return event
+                if t < event["since"]:
+                    break
+    return None
+
+
+def recheck(state, now):
+    last = state.get("cycle_check")
+    if not last or last[1] <= now:
+        return True
+    kind = last[0]
+    if kind == "pending":
+        return False
+    sample = state.get("sample")
+    if (kind == "week" and sample and sample[2] > 0 and sample[0] <= now < sample[4]
+            and sample[0] > state.get("cycle_checked_at", 0)):
+        return True
+    if kind not in ("done", "active", "short", "reserve"):
+        return False
+    return bool(reset_since(state, state.get("cycle_checked_at", 0), now))
+
+
 def reserve(state, now):
     log = state.setdefault("cycle_log", [])
     if log and now < log[-1]["at"] + WINDOW + 10:
-        return False
+        # Somente uma recarga das duas janelas posterior a um envio
+        # confirmado pode iniciar outro ciclo antes das 5h.
+        previous = log[-1]
+        event = reset_since(state, previous["at"], now)
+        if (previous["result"] != "done" or not event or event["after"][0] != 100
+                or event["before"][0] >= 100):
+            return False
     log.append(dict(at=now, result="pending"))
     state["cycle_check"] = ["pending", now + WINDOW + 10]
     return True
@@ -200,7 +243,14 @@ async def probe(service, owner, row, rpc, cwd, guard):
 
     async def sample():
         data = await checked_limits(rpc, gate, owner, row.scope, row.tag, identity)
-        return classify(data, time.time())
+        result = classify(data, time.time())
+        if result[0] == "candidate":
+            from core.weekly_reserve import guard as check_reserve
+            try:
+                check_reserve(gate, owner, row.scope, row.tag, data)
+            except DesktopError:
+                return "reserve", time.time() + 300
+        return result
 
     first, reset = await sample()
     if first != "candidate":
@@ -259,8 +309,7 @@ async def execute(service, owner, row, rev, closing):
     guard()
     now = time.time()
     with state_for(service, owner, row, now) as state:
-        last = state.get("cycle_check")
-        if last and last[1] > now:
+        if not recheck(state, now):
             return
     try:
         with tempfile.TemporaryDirectory() as folder:
@@ -276,6 +325,7 @@ async def execute(service, owner, row, rev, closing):
         if status == "unavailable" and current and current[0] == "pending" and current[1] > now:
             status, due = current
         state["cycle_check"] = [status, due]
+        state["cycle_checked_at"] = now
         if status in ("pending", "unavailable", "blocked", "unknown"):
             notice = state.get("cycle_notice")
             if not notice or notice[0] != status or now - notice[1] >= 86400:

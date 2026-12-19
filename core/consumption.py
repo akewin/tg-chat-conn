@@ -42,7 +42,7 @@ def describe(plan):
 
 
 @contextmanager
-def record(gate, owner, scope, tag, now, root=None, *, with_reset=False):
+def record(gate, owner, scope, tag, now, root=None, *, with_reset=False, reserve=False):
     from core.usage_profiles import catalog_path, verify_scope
     verify_scope(gate, owner, scope)
     path = catalog_path(scope, root).with_suffix(".pace.sqlite")
@@ -82,7 +82,22 @@ def record(gate, owner, scope, tag, now, root=None, *, with_reset=False):
             shared = db.execute("SELECT payload, mac FROM pace WHERE tag=?", (reset_plan.KEY,)).fetchone()
             if shared and not hmac.compare_digest(shared[1], proof(shared[0], reset_plan.KEY)):
                 raise DesktopError("A assinatura da previsão geral não confere.")
-            yield state, json.loads(shared[0]) if shared else None
+            event = json.loads(shared[0]) if shared else None
+            if reserve:
+                from core.weekly_reserve import KEY
+                def signed(key, value, mac):
+                    if not hmac.compare_digest(mac, proof(value, key)):
+                        raise DesktopError("Assinatura da reserva inválida.")
+                    return json.loads(value)
+
+                def peers():
+                    for row in db.execute("SELECT tag,payload,mac FROM pace WHERE tag<>? AND length(tag)=64 AND tag NOT GLOB '*[^0-9a-f]*'", (tag,)):
+                        yield row[0], signed(*row)
+
+                config = db.execute("SELECT tag,payload,mac FROM pace WHERE tag=?", (KEY,)).fetchone()
+                yield state, event, signed(*config) if config else {}, peers
+            else:
+                yield state, event
         else:
             yield state
         verify_scope(gate, owner, scope)
@@ -225,7 +240,7 @@ def effective_target(plan, end):
     return min(end, plan[1]) if plan[0] == "fixed" else end - plan[1] * 3600
 
 
-def observed(gate, owner, scope, tag, data, now, *, root=None):
+def observed(gate, owner, scope, tag, data, now, *, root=None, strict=False):
     bucket = codex_bucket(data)
     for key in ("primary", "secondary"):
         item = bucket.get(key)
@@ -233,7 +248,7 @@ def observed(gate, owner, scope, tag, data, now, *, root=None):
             week, end = _window(item, now)
             if week is not None and end and end > now:
                 try:
-                    with record(gate, owner, scope, tag, now, root, with_reset=True) as (state, shared):
+                    with record(gate, owner, scope, tag, now, root, with_reset=True, reserve=True) as (state, shared, cfg, peers):
                         other = bucket.get("secondary" if key == "primary" else "primary")
                         short = (_window(other, now)[0] if isinstance(other, dict)
                                  and other.get("windowDurationMins") == 300 else None)
@@ -270,10 +285,20 @@ def observed(gate, owner, scope, tag, data, now, *, root=None):
                                 samples.append([int(now), int(status.goal.start), target])
                                 if target != individual:
                                     state["forecast_sample"] = int(now)
-                        return status
+                        from core.weekly_reserve import apply
+                        result = apply(status, cfg, tag, now, peers, state)
+                        if result.reserved or state.get("held_history"):
+                            samples = state.setdefault("held_history", {})
+                            # Mesmos instantes da série diária, sem projetar reservas em lacunas.
+                            if history and history[-1][0] == int(now) and history[-1][1] == week:
+                                samples[str(int(now))] = result.reserved
+                            state["held_history"] = {t: v for t, v in samples.items() if int(t) >= now - 14*86400}
+                        return result
                 except (sqlite3.Error, OSError, ValueError, TypeError, DesktopError):
                     from core.usage_profiles import verify_scope
                     verify_scope(gate, owner, scope)
+                    if strict:
+                        raise DesktopError("Não foi possível conferir a reserva semanal.") from None
                     logging.getLogger(__name__).warning("Previsão local indisponível. Usando renovação real.")
     return availability(data, now)
 

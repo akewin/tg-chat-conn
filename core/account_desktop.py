@@ -217,7 +217,7 @@ class AccountDesktop(Desktop):
         if session != self.session:
             raise DesktopError(f"A sessão mudou. Confira {command_ref('accounts')}.")
         if not priority and not follow:
-            if 0 not in current.remaining[:2]:
+            if 0 not in current.remaining[:2] and not current.frozen:
                 return None
             candidates = await self._candidates(owner, source, now)
         # A mesma referência de tempo evita trocar por diferenças de latência entre perfis.
@@ -250,10 +250,13 @@ class AccountDesktop(Desktop):
                 if global_route(self, owner) != row:
                     raise DesktopError("Conta global alterada. Confira a conversa.")
                 return row, view, " ".join(title.split()), limits.remaining, "global"
-            reason = "semanal" if current.remaining[1] == 0 else "de 5h"
+            reason = "reservado" if current.frozen else "semanal" if current.remaining[1] == 0 else "de 5h"
             return row, view, " ".join(title.split()), limits.remaining, "priority" if priority else reason
         if follow:
             raise DesktopError("Conta global sem acesso confirmado ao histórico original. Nada enviado.")
+        if current.frozen:
+            from core.weekly_reserve import BLOCK
+            raise DesktopError(BLOCK)
         if priority:
             self._check(owner, source)
             if self.session != session or self._lock.locked() or self.running or self.outbox.pending(expected.thread_id):

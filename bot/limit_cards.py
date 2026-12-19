@@ -77,7 +77,9 @@ def limit_card(status, now=None, *, dates=True, compact=False, show_pace=True):
     state = ("🔴 Limite semanal esgotado" if week == 0 else
              "🟠 Limite 5h esgotado" if short == 0 else
              "⚪ Disponibilidade não confirmada" if None in (short, week) else "🟢 Disponível")
-    lines = [state]
+    lines = ["❄️ Saldo reservado" if status.frozen and short else state]
+    if status.reserve_note:
+        lines.append(status.reserve_note)
     windows = [("⏳ 5h", short, status.resets[0]), ("📆 Semanal", week, status.resets[1])]
     if week == 0:
         windows.reverse()

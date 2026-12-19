@@ -305,6 +305,10 @@ namespace Telecode {
                             surplus / 100.0), Forms.ToolTipIcon.Warning);
                     if (line == "SURPLUS" && tray.Visible)
                         tray.ShowBalloonTip(5000, "Telecode AI", "Risco de sobra semanal. Confira a meta por hora e o ritmo real em Limites.", Forms.ToolTipIcon.Warning);
+                    if ((line == "RESERVED" || line == "RELEASED") && tray.Visible)
+                        tray.ShowBalloonTip(5000, "Telecode AI · Reserva semanal",
+                            (line == "RESERVED" ? "Saldo reservado." : "Saldo liberado.") +
+                            " Confira a conta em Limites.", Forms.ToolTipIcon.Info);
                     if (line == "CAPACITY" && tray.Visible)
                         tray.ShowBalloonTip(5000, "Telecode AI", "Capacidade baixa. Confira os limites das contas.", Forms.ToolTipIcon.Warning);
                     if (line == "READY") {

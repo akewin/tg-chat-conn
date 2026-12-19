@@ -82,6 +82,8 @@ async def verify_identity(rpc, gate, owner, route, *, quota=False):
         raise DesktopError(f"A sessão não corresponde à conta escolhida. Confira {command_ref('accounts')}.")
     if quota:
         data = await checked_limits(rpc, gate, owner, route.scope, route.tag, identity)
+        from core.weekly_reserve import guard
+        guard(gate, owner, route.scope, route.tag, data)
         if hasattr(rpc, "models"):
             from core.prompt_usage import week
             rpc.week_before = week(data)

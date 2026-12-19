@@ -23,7 +23,7 @@ def account_tools(service, owner):
     except DesktopError:
         return []
     return [("➕ Adicionar conta", ("login_options", scope)), ("✏️ Apelidos", ("aliases",)),
-            ("🎯 Prazos de consumo", ("deadlines",))]
+            ("🎯 Prazos de consumo", ("deadlines",)), ("❄️ Reserva semanal", ("reserve",))]
 
 
 async def show_aliases(update, context, panel, page=0, *, deadlines=False):

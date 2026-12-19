@@ -37,6 +37,33 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {"summary": self.box.performance(self.scope)})
         admin.Bot.assert_not_called()
 
+    async def test_reserve_settings_and_stale_panel(self):
+        panel = await self.call("panel")
+        self.assertFalse(panel["reserveOn"])
+        await self.call("reserve", panel, "toggle")
+        with self.assertRaises(admin.PanelError):
+            await self.call("reserve", panel, "toggle")
+        panel = await self.call("panel")
+        ref = panel["rows"][0]["refId"]
+        self.assertTrue(panel["reserveOn"])
+        with self.assertRaises(admin.PanelError):
+            await self.call("reserve", panel, "individual|16", refId=ref)
+        await self.call("reserve", panel, "individual|5", refId=ref)
+        panel = await self.call("panel")
+        self.assertIn("5%", panel["rows"][0]["reserveInfo"])
+        await self.call("reserve", panel, "inherit", refId=ref)
+        self.assertIn("padrão", (await self.call("panel"))["rows"][0]["reserveInfo"])
+        from core.consumption import record
+        import time
+        end = int(time.time()) + 86400
+        with record(self.gate, 42, self.scope, "c"*64, time.time()) as state:
+            state["end"] = end
+        panel = await self.call("panel")
+        with self.assertRaises(admin.PanelError):
+            await self.call("reserve", panel, f"release|{end-1}", refId=ref)
+        await self.call("reserve", panel, f"release|{end}", refId=ref)
+        self.assertIn("liberada", (await self.call("panel"))["rows"][0]["reserveInfo"])
+
     async def test_cycle_settings_and_stale_panel(self):
         self.records["c"*64]["projects"] = [admin.project_key(self.project)]
         write_catalog(self.gate, 42, self.scope, self.records)

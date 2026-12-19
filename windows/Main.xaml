@@ -150,6 +150,22 @@
                     </WrapPanel>
                   </StackPanel></Border>
                   <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock FontWeight="SemiBold" Text="Reserva semanal"/>
+                    <TextBlock Name="ReserveInfo" TextWrapping="Wrap" Margin="0,6" Foreground="#126961"/>
+                    <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="#475970" Text="Teto de 1 a 15%. O saldo protegido diminui conforme o tempo útil e o ritmo de consumo. Use 0 para excluir uma conta."/>
+                    <WrapPanel Margin="0,8,0,0">
+                      <TextBox Name="ReservePercent" Width="54" Padding="7" MaxLength="2" Text="3" ToolTip="Percentual máximo da semana"/>
+                      <Button Name="ReserveDefault" Content="Salvar padrão"/>
+                      <Button Name="ReserveToggle" Content="Ativar ou desativar"/>
+                    </WrapPanel>
+                    <TextBlock Name="ReserveAccount" TextWrapping="Wrap" Margin="0,8,0,4"/>
+                    <WrapPanel>
+                      <Button Name="ReserveIndividual" Content="Aplicar % à conta"/>
+                      <Button Name="ReserveInherit" Content="Usar padrão"/>
+                      <Button Name="ReserveRelease" Content="Liberar neste ciclo"/>
+                    </WrapPanel>
+                  </StackPanel></Border>
+                  <Border Style="{StaticResource Card}"><StackPanel>
                     <TextBlock FontWeight="SemiBold" Text="Reset geral · todas as contas"/>
                     <TextBlock Name="ForecastInfo" TextWrapping="Wrap" Margin="0,5" Foreground="#126961"/>
                     <TextBlock FontSize="12" Foreground="#475970" TextWrapping="Wrap" Text="Horário local, UTC, PST, PDT ou PT. Ex.: amanhã às 16h PT. Cole o aviso e revise a conversão."/>

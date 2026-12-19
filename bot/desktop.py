@@ -751,6 +751,9 @@ async def dispatch(update, context):
             if action == "active_status":
                 return await show_status(update, context, tid)
             return await show_history(update, context, tid)
+        if action == "reserve":
+            from bot.reserve_menu import menu as reserve_menu
+            return await reserve_menu(update, context, panel, *args)
         if action == "reset_plan":
             from bot.account_names import shared_deadline
             return await shared_deadline(update, context, panel, *args)

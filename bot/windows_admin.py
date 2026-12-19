@@ -86,6 +86,8 @@ async def manage(req):
 
     # Identificadores opacos e descartáveis. Uma posição da lista nunca identifica a conta.
     from core import reset_plan
+    from core import weekly_reserve as reserve
+    reservation = reserve.settings(gate, owner, scope)
     forecast = reset_plan.read(gate, owner, scope)
     plans = {a.tag: current_plan(gate, owner, scope, a.tag) for a in accounts}
     threshold = prefs.get("capacity_threshold", 0)
@@ -98,7 +100,7 @@ async def manage(req):
     cycle_on, hours, eligible, chosen, manual, cycle_rev = cycles.settings(service, owner)
     revision = gate.usage_catalog_proof(owner, "windows:v1:" + scope,
         [key, enabled, auto, restoring, cycle_rev, selected, prefs.get("priority_threads", []), prefs["names"], read_catalog(gate, owner, scope),
-         [a.tag for a in accounts], revision_group, list(local), plans, forecast, threshold, prefs.get("exclusive_chats", {})])
+         [a.tag for a in accounts], revision_group, list(local), plans, forecast, reservation, threshold, prefs.get("exclusive_chats", {})])
     ids = {account_proof(service, owner, scope, r): r for r in routes}
     archived = {account_proof(service, owner, scope, r): r for r in archived_routes(service, owner)}
     deadline_ids = {gate.usage_catalog_proof(owner, "deadline:" + scope, a.tag): a for a in accounts}
@@ -125,11 +127,13 @@ async def manage(req):
         rows = []
         for i, (ref, a) in enumerate(deadline_ids.items(), 1):
             plan = plans[a.tag]
+            cycle_end = reserve.cycle_end(gate, owner, scope, a.tag) if reserve.percent(reservation, a.tag) else None
             mode = plan[0] if plan else "off"
             deadline = (str(plan[1]) if mode == "lead" else describe(plan)) if plan else ""
             route = next((r for r in routes if r.tag == a.tag), None)
             rows.append(dict(id=account_proof(service, owner, scope, route) if route else "",
-                             refId=ref, mode=mode, deadline=deadline, cycle=route in chosen,
+                             refId=ref, mode=mode, deadline=deadline, reserveInfo=reserve.summary(reservation, a.tag, cycle_end),
+                             reserveEnd=str(cycle_end or "") if reservation.get("released", {}).get(a.tag) != cycle_end else "", cycle=route in chosen,
                              name=prefs["names"].get(a.tag, f"Conta {i}"),
                              kind=workspace_label(a.kind), label=a.label or "E-mail indisponível",
                              active=bool(route and route.granted and selected.get("account") ==
@@ -146,7 +150,8 @@ async def manage(req):
                 pass
         job = (group or {}).get("job")
         lines, events = cycles.overview(service, owner, eligible, chosen)
-        return dict(forecast=reset_plan.summary(forecast), hasForecast=bool(forecast),
+        return dict(reserveOn=bool(reservation.get("enabled")), reservePercent=reservation.get("percent", 3),
+                    reserveInfo=reserve.summary(reservation), forecast=reset_plan.summary(forecast), hasForecast=bool(forecast),
                     cycleManual=manual, cycleEnabled=cycle_on, cycleHours=hours,
                     cycleDetails="\n\n".join(lines) or "Nenhuma conta autorizada para ciclos.",
                     cycleLog=cycles.history(events, limit=None), revision=revision, threshold=threshold, rows=rows, archived=inactive, linked=bool(group), plain=bool(group and group.get("plain")),
@@ -227,6 +232,19 @@ async def manage(req):
         require(mode == "auto" or (mode in ("once", "fixed") and index < len(pairs)))
         save_model(service, owner, view, scope, None if mode == "auto" else pairs[index], mode, view.preference)
         return dict(message=f"Preferência salva. Use {command_ref('refresh')} para atualizar o fixado no Telegram.")
+    if action == "reserve":
+        account = deadline_ids.get(data.get("refId"))
+        op, _, number = value.partition("|")
+        require(op in ("set", "toggle", "individual", "inherit", "release"))
+        local = op in ("individual", "inherit", "release")
+        require(not local or account is not None)
+        require(not number or (len(number) <= 12 and number.isascii() and number.isdigit()))
+        try:
+            reserve.change(gate, owner, scope, reservation, "set" if op == "individual" else op,
+                           account.tag if local else None, int(number) if number else None)
+        except DesktopError as exc:
+            raise PanelError(str(exc)) from None
+        return dict(message="Reserva atualizada. Consulte os limites para atualizar o saldo.")
     if action == "threshold":
         require(value in ("0","10","20","30","40","50"))
         capacity_threshold(gate, owner, scope, int(value))

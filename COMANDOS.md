@@ -162,6 +162,14 @@ No privado com envio habilitado, abra **/contas → Opções de contas → Geren
 
 Antes de arquivar ou remover, conclua os envios, troque a conta dos tópicos vinculados e ajuste a sincronização dos grupos para outra conta ou para o modo manual. Para remover uma conta com envios autorizados, revogue os envios em cada projeto ou arquive primeiro. Nenhuma dessas ações exclui a conta da OpenAI.
 
+## Reserva semanal
+
+No privado, abra **/contas → Opções de contas → ❄️ Reserva semanal**. Use **Ajustar percentual padrão** para escolher de 1 a 15% e **Ativar reserva → Confirmar** para incluir as contas atuais e futuras. Começa desativada, com padrão de 3%.
+
+Selecione uma conta para definir um teto próprio, excluir com 0%, voltar ao padrão ou confirmar **🔓 Liberar neste ciclo**. Se o botão não aparecer, consulte **/limites** e confira se a proteção está ativa e se o vencimento semanal foi identificado. O próximo ciclo volta a usar a regra salva. Alterar o percentual individual também encerra a liberação manual.
+
+Acompanhe o saldo livre e o horário estimado em **/limites**. Ao atingir a reserva, a troca automática pode escolher outra conta autorizada. Em uma conversa exclusiva, libere a reserva ou aguarde. Confira [os cálculos e as limitações](LIMITES.md#reserva-semanal-inteligente).
+
 ## Prazo de consumo
 
 **🌐 Reset geral** fica no privado em **/contas → Opções de contas → 🎯 Prazos de consumo**. Toque em **Definir previsão**, informe uma data futura no formato `DD/MM/AAAA HH:MM` do PC ou acrescente `UTC`, `PST`, `PDT` ou `PT`. Também é possível colar no editor um aviso como `tomorrow by 4pm PST` ou `Codex reset by Dec 20, 00:00 UTC`. Sem ano, o horário deve estar nos próximos sete dias. O bot não abre links nem usa o percentual de confiança para tomar decisões.

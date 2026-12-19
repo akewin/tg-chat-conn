@@ -379,6 +379,8 @@ async def auto_switch(context, owner, revision, *, interaction=None):
     verify_scope(service.gate, owner, row.scope)
     if reason == "global":
         return f"🌐 Conta global\n{source.title} → {row.title}"
+    if reason == "reservado":
+        return f"❄️ Reserva semanal atingida\n{source.title} → {row.title}"
     if reason == "priority":
         return f"⚡ Prioridade de uso\n{source.title} → {row.title}"
     return f"🔁 Limite {reason} atingido\n{source.title} → {row.title}"
@@ -446,11 +448,13 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
     finally:
         if target and not asyncio.current_task().cancelling():
             balances = await after_turn(context, owner, target, worker)
+            from core.weekly_reserve import may_hold
             if (automatic and not service.outbox.pending(revision.thread_id)
                     and (not target_ticket or service.outbox.delivery(client_id)["stage"] in ("sent", "closed"))
                     and interaction is not None and context.bot_data.get("interaction") is interaction
                     and pin_target(context, owner) == target
-                    and ((balances and 0 in balances[:2]) or uses_priority(service, owner, revision))):
+                    and ((balances and (0 in balances[:2] or may_hold(service, owner, row, balances)))
+                         or uses_priority(service, owner, revision))):
                 try:
                     # O fixado pode ter acabado de verificar o turno da resposta.
                     current = context.user_data["link"]

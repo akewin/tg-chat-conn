@@ -20,6 +20,8 @@ namespace Telecode {
         public string name { get; set; }
         public string refId { get; set; }
         public string mode { get; set; }
+        public string reserveInfo { get; set; }
+        public string reserveEnd { get; set; }
         public string deadline { get; set; }
         public string kind { get; set; }
         public string label { get; set; }
@@ -35,6 +37,9 @@ namespace Telecode {
         public string warning { get; set; }
     }
     public sealed class PanelData {
+        public string reserveInfo { get; set; }
+        public bool reserveOn { get; set; }
+        public int reservePercent { get; set; }
         public string forecast { get; set; }
         public bool hasForecast { get; set; }
         public string cycleHours { get; set; }
@@ -156,6 +161,9 @@ namespace Telecode {
                 Label("Counts").Text = "Ativas · " + panel.rows.Length + "      Com envio · " +
                     panel.rows.Count(x=>x.granted) + "      Arquivadas · " + (all.Length-panel.rows.Length);
                 Fill("AccountList",all);
+                Label("ReserveInfo").Text = panel.reserveInfo;
+                Btn("ReserveToggle").Content = panel.reserveOn ? "Desativar reserva" : "Ativar reserva";
+                Find<TextBox>("ReservePercent").Text = (panel.reservePercent > 0 ? panel.reservePercent : 3).ToString();
                 Label("ForecastInfo").Text = panel.forecast ?? "Sem previsão ativa";
                 Btn("ClearForecast").IsEnabled = panel.hasForecast;
                 Find<TextBox>("ForecastTime").Clear();
@@ -248,6 +256,9 @@ namespace Telecode {
             Label("Details").Text = row == null ? "Conecte uma conta abaixo." : row.label + "   ·   " +
                 (row.archived ? "Arquivada · consultas e envio suspensos" : !ok ? "Servidor do Desktop" : row.active ? "Selecionada no privado" : row.granted ? "Envio autorizado" : "Somente limites");
             Find<TextBox>("Alias").Text = ok && !row.name.StartsWith("Conta ") ? row.name : "";
+            Label("ReserveAccount").Text = row == null ? "Escolha uma conta" : row.Title + " · " + row.reserveInfo;
+            Btn("ReserveIndividual").IsEnabled = Btn("ReserveInherit").IsEnabled = row != null && !row.archived;
+            Btn("ReserveRelease").IsEnabled = row != null && !row.archived && !String.IsNullOrEmpty(row.reserveEnd);
             var mode = ListBoxFor("DeadlineMode");
             mode.SelectedIndex = row == null ? 0 : row.mode == "fixed" ? 1 : row.mode == "lead" ? 2 : 0;
             Find<TextBox>("Deadline").Text = row == null ? "" : row.deadline ?? "";
@@ -261,8 +272,9 @@ namespace Telecode {
         internal static DockPanel QuotaLine(string line) {
             // O WPF pode desenhar emojis em preto. Use o marcador do painel como chave.
             var color = Colors.SlateGray;
-            foreach (var marker in new [] { "🟢", "🟠", "🔴", "⚪" }) {
+            foreach (var marker in new [] { "🟢", "🟠", "🔴", "⚪", "❄️" }) {
                 if (!line.StartsWith(marker, StringComparison.Ordinal)) continue;
+                if (marker == "❄️") color = Colors.SteelBlue;
                 if (marker == "🟢") color = Color.FromRgb(0, 145, 97);
                 if (marker == "🟠") color = Color.FromRgb(224, 112, 0);
                 if (marker == "🔴") color = Color.FromRgb(210, 47, 66);
@@ -583,6 +595,18 @@ namespace Telecode {
             };
             Bind("ClearForecast",()=>Change("forecast_clear","",null,null,
                 "Remover a previsão geral e manter os prazos individuais?"));
+            Bind("ReserveToggle",()=>Change("reserve","toggle",null,null,panel.reserveOn ?
+                "Desativar a reserva em todos os projetos?" :
+                "Ativar a reserva em todos os projetos para contas atuais e futuras? " + panel.reserveInfo +
+                "\nAs exceções individuais permanecem. Outros aplicativos ainda podem consumir o saldo."));
+            Bind("ReserveDefault",()=>Change("reserve","set|"+Input("ReservePercent"),null,null,
+                "Definir o padrão de "+Input("ReservePercent")+"% sem mudar as exceções individuais?"));
+            Bind("ReserveIndividual",()=>Change("reserve","individual|"+Input("ReservePercent"),Selected("AccountList"),null,
+                "Aplicar "+Input("ReservePercent")+"% a "+Selected("AccountList").Title+" e cancelar uma eventual liberação manual?"));
+            Bind("ReserveInherit",()=>Change("reserve","inherit",Selected("AccountList"),null,
+                "Voltar ao padrão e cancelar a liberação manual de "+Selected("AccountList").Title+"?"));
+            Bind("ReserveRelease",()=>Change("reserve","release|"+Selected("AccountList").reserveEnd,Selected("AccountList"),null,
+                "Liberar a reserva de "+Selected("AccountList").Title+" até a próxima renovação semanal?"));
             Bind("SaveForecast",async ()=>{
                 var date = Input("ForecastTime");
                 var margin = new []{0,30,60,120}[Math.Max(0,ListBoxFor("ForecastMargin").SelectedIndex)];

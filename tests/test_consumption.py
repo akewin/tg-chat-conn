@@ -183,7 +183,7 @@ class Consumption(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(msg["protect_content"])
         self.assertEqual(msg["chat_id"], 42)
         self.assertIn("Risco", msg["text"])
-        self.assertIn("Sobra prevista", msg["text"])
+        self.assertIn("Sobra estimada", msg["text"])
         self.assertEqual(len(notices), 1)
         self.assertRegex(notices[0], r"^SURPLUS\|[0-9]+$")
         self.assertNotIn("@", msg["text"])
@@ -338,6 +338,88 @@ class Consumption(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(read(130).target, own[1])
         self.assertEqual(read(7300).target, own[1])
         self.assertEqual(current(*self.args, self.row.tag), own)
+
+    async def test_reserved_switch_and_alerts(self):
+        from core import weekly_reserve as reserve
+        await self.enable_switch()
+        reserve.change(*self.args, {}, "toggle")
+        now = int(time.time())
+        bucket = self.b.data["rateLimitsByLimitId"]["codex"]
+        bucket["primary"].update(usedPercent=98, resetsAt=now+9*3600)
+        bucket["secondary"].update(usedPercent=10, resetsAt=now+5*3600)
+        notices = []
+        self.data["capacity_notice"] = notices.append
+        for _ in range(2):
+            monitor = self.data["alerts"] = Alerts(self.ctx.application)
+            await monitor.quotas(42, self.scope)
+        self.assertEqual(notices.count("RESERVED"), 1)
+        self.assertTrue(any("Conta reservada" in c.kwargs["text"] for c in self.bot.send_message.await_args_list))
+        await self.enter()
+        reply = await self.command("texto privado")
+        self.assertIn("Reserva semanal atingida", reply.args[0])
+        self.assertEqual(self.service.route.number, 1)
+        self.b.start_turn.assert_not_called()
+        bucket["primary"]["resetsAt"] = now + 3600
+        await monitor.quotas(42, self.scope)
+        self.assertIn("RELEASED", notices)
+
+    async def test_reserve_aggregate_and_early_deadline(self):
+        from core import weekly_reserve as reserve, reset_plan
+        reserve.change(*self.args, {}, "set", None, 12)
+        reserve.change(*self.args, reserve.settings(*self.args), "toggle")
+        now = int(time.time())
+        bucket = self.b.data["rateLimitsByLimitId"]["codex"]
+        bucket["primary"].update(usedPercent=80, resetsAt=now+9*3600)
+        bucket["secondary"].update(usedPercent=10, resetsAt=now+5*3600)
+        def read(row):
+            return observed(*self.args, row.tag, self.b.data, now)
+        self.assertEqual(read(self.row).reserved, 12)
+        self.assertEqual(read(self.accounts[0]).reserved, 6)
+        self.assertEqual(read(self.row).reserved, 6)
+        reset_plan.save(*self.args, None, now+4500)
+        self.assertEqual(read(self.row).reserved, 0)
+        self.assertIn("última janela", read(self.row).reserve_note)
+
+    async def test_weekly_reserve(self):
+        from core import weekly_reserve as reserve
+        now = int(time.time())
+        opts = await self.click(self.keys(await self.command("/accounts"))["⚙️ Opções de contas"])
+        page = await self.click(self.keys(opts)["❄️ Reserva semanal"])
+        confirm = await self.click(self.keys(page)["Ativar reserva"])
+        self.assertFalse(reserve.settings(*self.args))
+        page = await self.click(self.keys(confirm)["✅ Confirmar"])
+        cfg = reserve.settings(*self.args)
+        self.assertEqual(reserve.percent(cfg, self.row.tag), 3)
+        with self.assertRaises(DesktopError):
+            reserve.change(*self.args, {}, "toggle")
+        bucket = self.b.data["rateLimitsByLimitId"]["codex"]
+        week, short = bucket["primary"], bucket["secondary"]
+        week.update(usedPercent=97, resetsAt=now+7*3600)
+        short.update(usedPercent=10, resetsAt=now+5*3600)
+        def read():
+            return observed(*self.args, self.row.tag, self.b.data, now)
+        status = read()
+        self.assertTrue(status.frozen)
+        self.assertFalse(status.eligible)
+        self.assertIn("Reserva", limit_card(status, now))
+        with self.assertRaises(DesktopError):
+            reserve.guard(*self.args, self.row.tag, self.b.data)
+        account = next(v for k, v in self.keys(page).items() if "Business" in k)
+        detail = await self.click(account)
+        confirm = await self.click(self.keys(detail)["🔓 Liberar neste ciclo"])
+        self.assertTrue(read().frozen)
+        await self.click(self.keys(confirm)["✅ Confirmar"])
+        self.assertTrue(read().eligible)
+        week.update(resetsAt=now+12*3600)
+        self.assertTrue(read().frozen)
+        reserve.change(*self.args, reserve.settings(*self.args), "set", self.row.tag, 10)
+        self.assertEqual(read().reserved, 3)
+        week.update(usedPercent=80)
+        self.assertEqual(read().reserved, 6)
+        week.update(resetsAt=short["resetsAt"])
+        self.assertEqual(read().reserved, 0)
+        self.assertTrue(read().eligible)
+        self.b.start_turn.assert_not_called()
 
     async def test_fixed_and_recurring(self):
         now = int(time.time())

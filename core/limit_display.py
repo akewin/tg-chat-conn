@@ -95,6 +95,9 @@ class Availability:
     overdue: bool = False
     window_lines: int = 0
     forecast_until: int | None = None
+    reserved: float = 0
+    frozen: bool = False
+    reserve_note: str = ""
 
 
 @dataclass(frozen=True)

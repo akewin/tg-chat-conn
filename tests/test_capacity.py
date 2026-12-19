@@ -24,6 +24,17 @@ class Capacity(unittest.TestCase):
         self.rows = [UsageAccount(k, None, None, profile_id="test", projects=("project",)) for k in "abcd"]
         self.limits = dict(a=status(100,80), b=status(60,40), c=status(20,0), d=status(0,60))
 
+    def test_held_balance_is_not_spendable_or_consumed(self):
+        self.limits["a"] = replace(self.limits["a"], reserved=4)
+        out = overview(self.rows, self.limits, "project", {}, 1000)
+        self.assertEqual(out["bars"][1], [29, 16, 55])
+        self.assertIn("Reserva semanal", out["text"])
+        now = datetime.now()
+        stamp = int(now.timestamp())
+        day = daily_capacity({"a": [[stamp, 80, stamp+3600, 50]]}, ["a"],
+                             [now.date()], now, {"a": {str(stamp): 4}})
+        self.assertEqual(day, [(1, 50, 80, 4)])
+
     def test_usable_blocked_spent(self):
         out = overview(self.rows, self.limits, "project", {}, 1000)
         self.assertEqual(out["bars"], [[40,5,55],[30,15,55]])
