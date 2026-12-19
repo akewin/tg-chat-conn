@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 PAGE = 8
 STATES = {"free": "🟢 Sem trava no PC", "busy": "🔒 Em uso", "unknown": "⚪ Não confirmado",
           "pending": "📚 Histórico pendente", "verified": "📖 Aguardando liberação",
-          "revoked": "🚫 Conta revogada"}
+          "revoked": "🚫 Conta revogada", "archived": "📦 Arquivada", "missing": "⚠️ Sessão não localizada"}
 
 
 def original_name(name):
@@ -120,6 +120,10 @@ class Browse:
 def state_of(forum, number, row, labels, check_pending):
     if row["saved"]["account"] not in labels:
         return "revoked"
+    if row.get("missing_notice"):
+        return "missing"
+    if row.get("synced_closed"):
+        return "archived"
     if row.get("recovery"):
         return "verified" if row.get("audit", {}).get("done") else "pending"
     session = forum.sessions.get(int(number))
@@ -164,6 +168,11 @@ async def manage_link(forum, update, context, key, selection, topic, version, la
     account = labels.get(saved["account"], "Revogada")
     lines = [heading, "", "💬 " + title, "👤 " + account, ""]
     buttons = []
+    if row.get("synced_closed"):
+        lines.append("📦 Arquivada no Codex · tópico fechado pelo bot")
+    if row.get("missing_notice"):
+        lines.append("⚠️ Sessão não localizada · exclusão não confirmada")
+        buttons.append(("🔎 Revisar ausência", ("topics_life_review", key, topic, version, row["missing_notice"])))
     if row.get("recovery"):
         lines.append("🔒 Envio bloqueado até a liberação do histórico.")
     elif forum.desktop.exclusive(owner, tid):

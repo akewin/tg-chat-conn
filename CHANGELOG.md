@@ -1,5 +1,10 @@
 # Telecode AI
 
+## 1.32.0 · Sincronização de tópicos
+
+- O bot fecha tópicos de conversas arquivadas e reabre os que ele mesmo fechou quando a conversa volta ao Desktop.
+- Títulos personalizados no Telegram são preservados. Sessões ausentes exigem revisão no privado antes de fechar ou excluir um tópico.
+
 ## 1.31.0 · Conversas não vinculadas
 
 - Confira no privado quais conversas ainda estão sem tópico e os motivos conhecidos.

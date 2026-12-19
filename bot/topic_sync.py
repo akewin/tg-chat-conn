@@ -240,6 +240,11 @@ def schedule(app, root):
                 else:
                     await discover(target, owner)
                     if prefs.get("auto_restore", True):
+                        from bot.topic_lifecycle import step
+                        try:
+                            await step(target, owner)
+                        except Exception as exc:
+                            logger.warning("Estado dos tópicos adiado (%s)", type(exc).__name__)
                         await scan(target, owner)
         except Exception as exc:
             logger.warning("Sincronização de tópicos suspensa neste ciclo (%s)", type(exc).__name__)

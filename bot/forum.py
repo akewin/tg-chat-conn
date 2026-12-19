@@ -508,7 +508,8 @@ class Forum:
                 row["original_icon"] = topic_icons.original(created)
             elif topic in self.topic_icons:
                 row["original_icon"] = self.topic_icons[topic]
-            for field in ("indicator", "custom_name", "original_icon", "applied_icon", "icon_uncertain"):
+            for field in ("indicator", "custom_name", "original_icon", "applied_icon", "icon_uncertain",
+                          "manual_closed", "synced_closed", "missing_notice"):
                 if old and field in old:
                     row[field] = old[field]
             if not created_here and actual and not (old or {}).get("title_hash"):
@@ -641,6 +642,9 @@ class Forum:
         if action.startswith("topics_setup") or action.startswith("topics_import"):
             from bot.topic_manage import manage
             return await manage(self, update, context, action, *args)
+        if action.startswith("topics_life_"):
+            from bot.topic_lifecycle import review
+            return await review(self, update, context, action, *args)
         if action.startswith("topics_pick"):
             from bot.topic_picker import picker
             return await picker(self, update, context, action, *args)
@@ -992,7 +996,14 @@ class Forum:
                 self.remember_name(owner, topic or message.message_id, created.name)
                 from bot.topic_origin import incoming
                 return await incoming(self, owner, topic or message.message_id, created.name)
-            if edited or getattr(message, "forum_topic_closed", None):
+            closed = getattr(message, "forum_topic_closed", None)
+            reopened = getattr(message, "forum_topic_reopened", None)
+            if (closed or reopened) and str(topic) in group["topics"]:
+                row = group["topics"][str(topic)]
+                updated = dict(row, manual_closed=bool(closed), synced_closed=False)
+                self.save(owner, dict(group, topics={**group["topics"], str(topic): updated}))
+                return
+            if edited or closed:
                 self.offers.pop(topic, None)
                 return
         if not query and not message.text:

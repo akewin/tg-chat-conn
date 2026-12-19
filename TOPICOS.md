@@ -195,6 +195,14 @@ O bot solicita a remoção das sugestões ao desvincular o grupo, mudar de ID ou
 - Para liberar a conversa, use `/liberar` no próprio tópico. Para gerenciar perfis ou revisar um recibo, abra a mesma conta e conversa no privado. O Desktop e o VS Code podem permanecer abertos. O bot não troca a conta ativa do Desktop.
 - O fixado é atualizado na consulta, na troca de conta do tópico e após a resposta. `/limites` no privado reaproveita os saldos nos tópicos já abertos desde a inicialização. Após reiniciar, o primeiro acesso revalida a conta e a sessão original. Desativar a retomada em **Permissões** apaga os vínculos de tópicos salvos em disco e os mantém na memória até o encerramento. Confirmações não são restauradas.
 
+## Arquivar, restaurar e renomear
+
+Com a retomada automática ativa, o bot acompanha os tópicos vinculados mesmo com a criação de novos tópicos em modo manual. O ciclo de 90 segundos alterna os grupos e verifica uma mudança por vez. O índice local indica mudanças e a conta vinculada precisa confirmá-las no conector. O bot adia alterações enquanto há envio, rascunho ou liberação em andamento.
+
+O arquivamento precisa persistir por pelo menos cinco minutos. O bot fecha o tópico sem apagar mensagens e avisa no privado. O indicador 📦 depende do modo e do catálogo do Telegram. Ao restaurar a conversa original, só reabre tópicos que ele fechou. Preserve títulos próprios editando o nome no Telegram. A sincronização de nome segue do Codex para o Telegram.
+
+Se a sessão sumir do índice e das duas listagens da conta, o bot avisa no privado. A ausência pode ser temporária. Abra **/topicos → Gerenciar vínculos → conversa → Revisar ausência** para manter, confirmar a exclusão no Desktop e fechar, desvincular ou excluir o tópico. Excluir exige nova confirmação e permissão para apagar mensagens. A exclusão é irreversível no Telegram e não altera o Codex. Falha de autenticação, de consulta ou mudança da sessão impede a ação.
+
 ## Privacidade e revogação
 
 O bot confere o grupo, o dono, a quantidade de membros e as permissões ao acessar o tópico e antes de publicar, retomar e enviar. Uma falha de verificação bloqueia a operação. Ao detectar participantes extras ou perda das condições de acesso, o bot desfaz o vínculo. Para voltar, corrija a configuração e autorize o grupo novamente. Uma tarefa já iniciada pode terminar no Codex. Confira o resultado no PC se a entrega for bloqueada.

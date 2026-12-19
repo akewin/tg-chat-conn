@@ -209,6 +209,8 @@ def main():
         return emit(asyncio.run(migrate(req, Bot, confirm, acquire_single_instance, release_single_instance)))
     if action == "smoke":
         from bot.desktop import build_desktop_application
+        from bot.topic_lifecycle import step as sync_topic_state
+        assert callable(sync_topic_state)
         from core.account_desktop import AccountDesktop
         from core.desktop_outbox import Outbox
         from config import DATA_DIR
