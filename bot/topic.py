@@ -242,7 +242,10 @@ class Topic:
             from core.lock_diagnostics import diagnosis
             text += "\n\n" + await diagnosis(self.tid, self.view.status)
         from bot.limit_cards import status_metrics
-        await self.post(text + "\n\n" + status_metrics(self.service, self.owner, self.scope, self.view, self.service.route.tag), limits=True)
+        from bot.prompt_panel import topic_menu
+        text += "\n\n" + status_metrics(self.service, self.owner, self.scope, self.view, self.service.route.tag)
+        await topic_menu(self, text, [("🤖 Modelo", (self.view, 0, None, None)),
+                                      ("⚡ Esforço", (self.view, 0, None, "levels"))], limits=True)
         if answer:
             await self.answer(answer)
         if not self.pending and state in ("completed", "failed") and self.validate().get("priority"):
@@ -632,10 +635,12 @@ class Topic:
             self.clear_confirmation()
         else:
             self.clear()
-        if command == "/model":
+        if command in ("/model", "/effort"):
             from bot.prompt_panel import selector
             await self.read()
-            return await selector(context, self.owner, self)
+            parts = message.text.split(maxsplit=1)
+            return await selector(context, self.owner, self,
+                                  effort=(parts[1] if len(parts) > 1 else "") if command == "/effort" else None)
         if command == "/usage":
             now = time.monotonic()
             if now < getattr(self, "usage_due", 0):

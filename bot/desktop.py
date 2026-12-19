@@ -426,7 +426,7 @@ async def show_status(update, context, tid):
         if route:
             from bot.limit_cards import status_metrics
             header += "\n\n" + status_metrics(service, owner, scope, view, route.tag)
-            buttons.insert(0, ("🧠 Modelo e esforço", ("model",)))
+            buttons[:0] = [("🤖 Modelo", ("model",)), ("⚡ Esforço", ("effort",))]
         cached = context.bot_data.get("capacity")
         if cached and cached[:2] == (scope, service.project) and 0 <= time.monotonic()-cached[2] < 300:
             header += "\n\n" + cached[3] + " · última consulta"
@@ -700,9 +700,9 @@ async def dispatch(update, context):
             return await choose(update, context, *args)
         if action.startswith("topics") and "forum" in context.bot_data:
             return await context.bot_data["forum"].menu(update, context, action, *args)
-        if action == "model":
+        if action in ("model", "effort"):
             from bot.prompt_panel import selector
-            return await selector(context, user_id, action=args, update=update)
+            return await selector(context, user_id, action=args, update=update, effort="" if action == "effort" else None)
         if action == "changes":
             from pathlib import Path
             releases = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")[1:]
@@ -927,9 +927,10 @@ async def dispatch(update, context):
                                     parts[1].strip().lower() if len(parts) > 1 else None)
     if cmd == "/topics" and "forum" in context.bot_data:
         return await context.bot_data["forum"].menu(update, context)
-    if cmd == "/model":
+    if cmd in ("/model", "/effort"):
         from bot.prompt_panel import selector
-        return await selector(context, user_id, update=update)
+        return await selector(context, user_id, update=update,
+                              effort=(parts[1] if len(parts) > 1 else "") if cmd == "/effort" else None)
     if cmd == "/security":
         from core.project_access import indicator
         return await panel(update, context, security.policy.describe() + "\n\nProjeto · " +
@@ -1034,7 +1035,7 @@ def build_desktop_application(token, desktop):
     app.bot_data["desktop"] = desktop
     sending = isinstance(desktop, AccountDesktop) and desktop.allow_input
     app.bot_data["private_commands"] = tuple(key for key in DESKTOP_COMMANDS
-                                              if sending or key not in ("cycles", "topics", "model", "watch", "unwatch", "release"))
+                                              if sending or key not in ("cycles", "topics", "model", "effort", "watch", "unwatch", "release"))
     app.bot_data["active_pin"] = ActivePin(app.bot, desktop)
     if sending:
         forum = app.bot_data["forum"] = Forum(app.bot, desktop)

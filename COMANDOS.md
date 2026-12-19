@@ -21,6 +21,7 @@ Nos grupos use `/conta` para a conversa vinculada. A administração de todas as
 | Português | English | O que faz |
 | --- | --- | --- |
 | `/idioma` | `/language` | Escolhe o idioma das sugestões e da ajuda no privado e nos grupos autorizados. |
+| `/esforco` | `/effort` | Altera só o esforço do modelo atual. |
 | `/modelo` | `/model` | Configura o modelo e o esforço da conversa. |
 | `/ciclos` | `/cycles` | Configura os [ciclos automáticos de 5h](LIMITES.md#ciclos-automáticos-de-5h) por conta, somente no privado com envio habilitado. |
 | `/renovacoes` | `/resets` | Consulta o histórico de recargas e configura avisos. |
@@ -59,7 +60,9 @@ Use **/limites → Alerta geral** para escolher o percentual e **/consumo → Ca
 
 ## Modelo e esforço por conversa
 
-Com uma conta autorizada, abra uma conversa em **/conversas** e use **/modelo** no privado ou no próprio tópico. Escolha a combinação oferecida pelo Codex e toque em **Fixar na conversa** ou **Apenas próximo envio**. A preferência vale para o mesmo projeto e a mesma árvore da conversa, inclusive ao trocar de conta. Um envio aceito consome a opção temporária e restaura a preferência fixa anterior. **Padrão do Codex** remove ambas. Sem preferência, vale a configuração resolvida pelo Codex ao retomar. O modelo informado pelo histórico pode diferir do padrão da sessão de envio.
+Com uma conta autorizada, abra uma conversa em **/conversas** e use **/modelo** no privado ou no próprio tópico. Escolha o modelo e, se necessário, o esforço oferecido pelo Codex e toque em **Fixar na conversa** ou **Apenas próximo envio**. A preferência vale para o mesmo projeto e a mesma árvore da conversa, inclusive ao trocar de conta. Um envio aceito consome a opção temporária e restaura a preferência fixa anterior. **Padrão do Codex** remove ambas. Sem preferência, vale a configuração resolvida pelo Codex ao retomar. O modelo informado pelo histórico pode diferir do padrão da sessão de envio.
+
+Use **/esforco** para aplicar um nível com um toque. Toque primeiro em **📌 Nesta conversa** para mudar para **1️⃣ Só o próximo envio**. Atalhos como **/esforco alto**, **/esforco max 1x** e **/effort xhigh** preservam o modelo. **/esforco auto** fixa o nível padrão anunciado para o modelo atual. Máximo e Extra alto são níveis distintos. Se o modelo atual não puder ser confirmado, selecione-o em **/modelo**.
 
 O catálogo é consultado na conta escolhida. A oferta não garante acesso nem saldo. Se o modelo deixar de estar no catálogo da conta de envio, o bot recusa a seleção antes de enviar. Se o pedido for recusado pelo provedor, confira **/status** antes de repetir. Alterar uma preferência não abre um turno nem reescreve mensagens. O próprio Codex pode registrar o modelo usado no histórico.
 

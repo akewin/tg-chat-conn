@@ -10,7 +10,15 @@ from core.desktop_rpc import DesktopError
 from core.limit_display import availability
 
 EFFORT = {"none":"Sem esforço", "minimal":"Mínimo", "low":"Baixo", "medium":"Médio",
-          "high":"Alto", "xhigh":"Extra alto"}
+          "high":"Alto", "xhigh":"Extra alto", "max":"Máximo", "ultra":"Ultra"}
+
+
+def valid_level(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", value))
+
+
+def level_label(value):
+    return EFFORT.get(value, value.capitalize() if valid_level(value) else "Auto")
 FIELDS = ("totalTokens", "inputTokens", "cachedInputTokens", "outputTokens", "reasoningOutputTokens")
 
 
@@ -23,10 +31,10 @@ def model_id(value):
 
 
 def title(pair):
-    return " · ".join((model_id(pair[0]) or "Padrão", EFFORT.get(pair[1], "Auto")))
+    return " · ".join((model_id(pair[0]) or "Padrão", level_label(pair[1])))
 
 
-async def catalog(rpc):
+async def catalog(rpc, defaults=None):
     result = []
     cursor = None
     for _ in range(10):
@@ -34,9 +42,11 @@ async def catalog(rpc):
         for item in page["data"]:
             model = model_id(item.get("model"))
             if model and not item.get("hidden"):
+                if defaults is not None:
+                    defaults[model] = item.get("defaultReasoningEffort")
                 for effort in item.get("supportedReasoningEfforts", []):
                     level = effort.get("reasoningEffort")
-                    if level in EFFORT and (model, level) not in result:
+                    if valid_level(level) and (model, level) not in result:
                         result.append((model, level))
         cursor = page.get("nextCursor")
         if not cursor:
@@ -57,7 +67,7 @@ def choice(service, owner, view, scope):
 def configure(service, owner, view, scope, pair, mode, previous):
     if mode not in ("once", "fixed", "auto"):
         raise DesktopError("Opção inválida.")
-    if mode != "auto" and (not pair or not model_id(pair[0]) or pair[1] not in EFFORT):
+    if mode != "auto" and (not pair or not model_id(pair[0]) or not valid_level(pair[1])):
         raise DesktopError("Modelo ou esforço inválido.")
     with store(service, owner, view, scope) as state:
         if tuple(state.get("once") or state.get("fixed") or ()) != previous:
@@ -69,7 +79,7 @@ def configure(service, owner, view, scope, pair, mode, previous):
             state[mode] = [*pair, mode]
 
 
-async def options(service, owner, view):
+async def options(service, owner, view, *, details=False):
     route = service.route
     if not route or service.running or service.outbox.pending(view.thread_id):
         raise DesktopError("Escolha uma conta autorizada e aguarde o fim do envio.")
@@ -79,8 +89,11 @@ async def options(service, owner, view):
         if (account.stamp != view.stamp or thread.get("id") != view.thread_id
                 or thread.get("sessionId") != view.session or not service._in_scope(thread)):
             raise DesktopError(f"Vínculo alterado. Use {command_ref('refresh')}.")
-        pairs = await catalog(rpc)
+        defaults = {}
+        pairs = await catalog(rpc, defaults)
     service._check(owner, route)
+    if details:
+        return pairs, defaults, (thread.get("model"), thread.get("reasoningEffort"))
     return pairs
 
 

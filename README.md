@@ -139,6 +139,7 @@ Apenas o proprietário pareado recebe sugestões no privado e nos grupos autoriz
 | `/atualizar` · `/historico` | `/refresh` · `/history` | Reabre o último turno e atualiza a disponibilidade. |
 | `/status` | `/status` | Confere conversa, conta, envio e limites da seleção atual. |
 | `/modelo` | `/model` | Escolhe o modelo e o esforço da conversa. |
+| `/esforco` | `/effort` | Troca o esforço sem mudar o modelo. Exemplo **/esforco alto**. |
 | `/acompanhar` · `/cancelar_aviso` | `/watch` · `/unwatch` | Ativa ou cancela o aviso de conversa livre. O cancelamento não interrompe a execução. |
 | `/liberar` | `/release` | Verifica a trava e orienta a liberação pelo PC. |
 | `/contas` | `/accounts` | Gerencia logins, apelidos, autorizações, prazos e troca de conta. |
@@ -158,6 +159,7 @@ A seleção de modelo, os avisos de disponibilidade, a liberação e os tópicos
 | `/modo` | `/mode` | Alterna entre o executor isolado e a integração ao Desktop após confirmação. |
 | `/vincular` · `/ajuda` | `/link` · `/help` | Solicita o vínculo no privado ou mostra a ajuda do grupo. |
 | `/conta` · `/limites` | `/account` · `/usage` | Escolhe a conta da conversa ou consulta os limites dela. Use `/contas` no privado para administrar todas. |
+| `/esforco` | `/effort` | Muda só o esforço da conversa. Use **/esforco max 1x** apenas para o próximo envio, se disponível. |
 | `/modelo` · `/status` | `/model` · `/status` | Ajusta o modelo ou verifica o envio da conversa vinculada. |
 | `/historico` · `/atualizar` | `/history` · `/refresh` | Consulta o histórico ou atualiza a conversa e a mensagem fixada. |
 | `/acompanhar` · `/cancelar_aviso` · `/liberar` | `/watch` · `/unwatch` · `/release` | Gerencia a disponibilidade da conversa neste tópico. |

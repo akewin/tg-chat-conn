@@ -999,7 +999,8 @@ class Forum:
             return
         command = (message.text or "").strip().lower()
         if not query and command.startswith("/"):
-            command = canonical(command, self.bot.username)
+            head = canonical(command.split()[0], self.bot.username)
+            command = head if head == "/effort" else canonical(command, self.bot.username)
             if command == "/link":
                 self.offers.pop(topic, None)
                 return await self.request_link(owner, chat, topic if topic and topic > 1 else None)
@@ -1025,7 +1026,7 @@ class Forum:
                 return sent
             await self.check(owner, group["key"])
             return await self.bot.send_message(text=help_message, protect_content=self.protect(owner), **options, **styled(help_message))
-        if group and command in ("/account", "/usage", "/model", "/mode", "/release", "/watch", "/unwatch") and str(1 if group.get("plain") else topic) not in group["topics"]:
+        if group and command in ("/account", "/usage", "/model", "/effort", "/mode", "/release", "/watch", "/unwatch") and str(1 if group.get("plain") else topic) not in group["topics"]:
             await self.check(owner, group["key"])
             return await self.private(owner, f"Abra uma conversa vinculada ou use {command_ref('topics')} para configurar o grupo.")
         if group and (bool(topic and topic > 1) == group.get("plain", False)):

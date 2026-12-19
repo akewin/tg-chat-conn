@@ -630,6 +630,13 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             mid = list(self.sent)[-1]
             await self.callback(mid, self.sent[mid]["reply_markup"].inline_keyboard[0][0].callback_data)
         self.assertEqual(topic.view.preference, ("example", "low", "fixed"))
+        self.b.models.return_value["data"][0]["supportedReasoningEfforts"].append(dict(reasoningEffort="max"))
+        await self.group("/esforco max 1x")
+        self.assertEqual(topic.view.preference, ("example", "max", "once"))
+        await self.group("/effort")
+        mid = list(self.sent)[-1]
+        await self.callback(mid, self.sent[mid]["reply_markup"].inline_keyboard[0][0].callback_data)
+        self.assertEqual(topic.view.preference, ("example", "low", "fixed"))
         self.b.start_turn.assert_not_called()
 
     async def test_topic_pin_watch_rechecks_original_without_sending(self):
@@ -2041,7 +2048,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             self.bot.set_my_commands.assert_any_await(menu(GROUP_COMMANDS, code or "pt"), scope=scope, **kwargs)
         args = self.bot.set_my_commands.await_args
         self.assertEqual({c.command for c in args.args[0]},
-                         {"modo", "atualizar", "historico", "status", "limites", "modelo", "conta",
+                         {"modo", "atualizar", "historico", "status", "limites", "modelo", "esforco", "conta",
                           "vincular", "ajuda", "liberar", "acompanhar", "cancelar_aviso"})
         before = len(self.sent)
         for cmd in ("/account", "/usage", "/help"):

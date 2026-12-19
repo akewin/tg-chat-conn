@@ -33,6 +33,7 @@ def preference(gate, owner, scope):
 
 
 _COMMON = {
+    "effort": ("⚡ Alterar esforço sem trocar o modelo", "⚡ Change reasoning effort only"),
     "model": ("🧠 Modelo e esforço da conversa", "🧠 Conversation model and reasoning effort"),
     "watch": ("🔔 Avisar quando a conversa ficar livre", "🔔 Notify me when this chat becomes available"),
     "unwatch": ("🔕 Parar de acompanhar esta conversa", "🔕 Stop watching this chat"),
@@ -73,11 +74,11 @@ _COMMON = {
     "cd": ("📂 Trocar pasta", "📂 Change folder"),
     "bankedreset": ("🎟 Consultar ou usar uma renovação guardada", "🎟 View or use a banked reset"),
 }
-DESKTOP_COMMANDS = ("menu", "chats", "accounts", "topics", "model", "status", "refresh", "history",
+DESKTOP_COMMANDS = ("menu", "chats", "accounts", "topics", "model", "effort", "status", "refresh", "history",
                     "usage", "consumption", "performance", "resets", "cycles", "watch", "unwatch", "release", "security",
                     "language", "help", "id", "lock")
 GROUP_COMMANDS = ("mode", "watch", "unwatch", "release", "refresh", "history", "status",
-                  "model", "usage", "account", "link", "help")
+                  "model", "effort", "usage", "account", "link", "help")
 ISOLATED_COMMANDS = ("start", "draft", "send", "voice", "new", "resume", "chats", "stop", "active",
                      "model", "queue", "steer", "accounts", "login", "cancel_login", "projects",
                      "cd", "usage", "bankedreset", "language", "help", "id", "lock")

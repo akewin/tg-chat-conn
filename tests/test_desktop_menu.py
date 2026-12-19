@@ -210,6 +210,30 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.service.route, selected)
         self.b.start_turn.assert_not_called()
 
+    async def test_effort_keeps_model(self):
+        self.b.thread.update(model="example", reasoningEffort="high")
+        self.b.models = AsyncMock(return_value={"data":[dict(model="example", defaultReasoningEffort="high",
+            supportedReasoningEfforts=[dict(reasoningEffort=e) for e in ("low","high","xhigh","max","future")])]})
+        await self.enter()
+        keys = self.keys(await self.command("/esforco"))
+        self.assertIn("Extra alto", keys)
+        self.assertIn("Future", keys)
+        await self.click(keys["Máximo"])
+        self.assertEqual(self.ctx.user_data["link"].preference, ("example","max","fixed"))
+        keys = self.keys(await self.command("/effort"))
+        temp = self.keys(await self.click(keys["📌 Nesta conversa"]))
+        await self.click(temp["Baixo"])
+        self.assertEqual(self.ctx.user_data["link"].preference, ("example","low","once"))
+        await self.command("/esforco auto")
+        self.assertEqual(self.ctx.user_data["link"].preference, ("example","high","fixed"))
+        await self.command("/esforco máximo 1x")
+        self.assertEqual(self.ctx.user_data["link"].preference, ("example","max","once"))
+        from core.desktop_rpc import DesktopError
+        with self.assertRaisesRegex(DesktopError, "Esforço indisponível"):
+            await self.command("/effort ultra")
+        self.assertEqual(self.ctx.user_data["link"].preference, ("example","max","once"))
+        self.b.start_turn.assert_not_called()
+
     async def test_model_panel(self):
         self.b.models = AsyncMock(return_value={"data":[dict(model="example", supportedReasoningEfforts=[
             dict(reasoningEffort="high")])]})
