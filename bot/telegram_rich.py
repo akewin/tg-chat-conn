@@ -104,7 +104,9 @@ def panel_html(text, *, tight=False):
         if lines == [DIVIDER]:
             html.append("<hr/>")
             continue
-        if lines[0] == "📝 Prévia da resposta" and len(lines) > 1:
+        if lines[0] == "📊 Metas e cálculo" and title in ("🎯 Risco de sobrar saldo semanal", "🟢 Cota disponível novamente"):
+            html.append("<details><summary>📊 Metas e cálculo</summary>" + _paragraph(lines[1:]) + "</details>")
+        elif lines[0] == "📝 Prévia da resposta" and len(lines) > 1:
             html.append("<blockquote><b>📝 Prévia da resposta</b><br>" + literal("\n".join(lines[1:])) + "</blockquote>")
         elif lines[0].startswith(("⚠", "🚫")):
             html.append("<blockquote>" + "<br>".join(_field(line) for line in lines) + "</blockquote>")

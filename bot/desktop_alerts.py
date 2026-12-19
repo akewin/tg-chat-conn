@@ -75,6 +75,47 @@ def link(service, owner, scope, tid, tag):
     return f"alert:{tid}:{proof[:20]}"
 
 
+def weekly_warning(status, now):
+    """Resumo do alerta, independente do painel completo de limites."""
+    from core.usage_goals import fmt
+
+    blocks = [f"📆 Saldo semanal · {fmt(status.remaining[1])}%\nPrazo · {renewal(status.target, now)}"]
+    forecast = getattr(status, "forecast_until", None)
+    if forecast:
+        when = "" if forecast == status.target else datetime.fromtimestamp(forecast).strftime(" · %d/%m %H:%M")
+        blocks[0] += f"\n🌐 Reset previsto{when} · sem confirmação"
+
+    goal = getattr(status, "goal", None)
+    delay, _, source = status.risk.partition(" · ritmo ")
+    if not goal:
+        return "\n\n".join(blocks + [status.risk])
+    blocks.append(f"{delay}\nSobra estimada · {fmt(goal.left)} pp")
+    if goal.rate is None:
+        blocks.append("🟠 A janela de 5h só renova após o prazo.")
+        return "\n\n".join(blocks)
+
+    pace = ["🎯 Ritmo após renovar as 5h" if goal.start > now else "🎯 Ritmo de consumo",
+            f"Meta · {fmt(goal.rate)} pp/h"]
+    if goal.actual:
+        speed, hours = goal.actual
+        pace.append(f"Real · {fmt(speed)} pp/h")
+    else:
+        pace.append("Real · aguardando 2h de leituras úteis")
+    blocks.append("\n".join(pace))
+    details = ["📊 Metas e cálculo"]
+    for h in (1, 5, 24, 48):
+        until = now + h * 3600
+        if goal.start < until < goal.target:
+            details.append(f"Em {h}h · {fmt(goal.amount(until))} pp")
+    details.append(f"Até o prazo · {fmt(goal.balance)} pp")
+    if source:
+        details.append(f"Previsão · ritmo {source}")
+    if goal.actual:
+        details.append(f"Amostra · {fmt(hours)}h nas últimas 24h")
+    details.append("pp = pontos percentuais da cota semanal")
+    return "\n\n".join(blocks + ["\n".join(details)])
+
+
 def conversation_alert(item, event, project, preview=""):
     blocks = [f"💬 {item.name}", EVENTS[event]]
     if preview and event in ("completed", "goal_done"):
@@ -475,12 +516,9 @@ class Alerts:
                         text += ("\n⚡ Prioridade temporária até o horário previsto." if status.forecast_until
                                  else "\n⚡ Prioridade de uso até zerar ou renovar a semana.")
                 elif notify:
-                    due = renewal(status.target, time.time())
-                    text += f"\n\nSaldo semanal · {status.remaining[1]:g}%\nPrazo {due}\n\n{status.risk}"
-                    if getattr(status, "goal", None):
-                        text += "\n\n" + "\n".join(status.goal.lines(time.time()))
-                if notify and getattr(status, "forecast_until", None):
-                    text += f"\n🌐 Reset previsto · {datetime.fromtimestamp(status.forecast_until):%d/%m %H:%M} · sem confirmação"
+                    text += "\n\n" + weekly_warning(status, time.time())
+                if notify and status.overdue and getattr(status, "forecast_until", None):
+                    text += f"\n\n🌐 Reset previsto · {datetime.fromtimestamp(status.forecast_until):%d/%m %H:%M} · sem confirmação"
                 keyboard = quick_keys([[("👤 Contas", "accounts"), ("📊 Limites", "usage")]])
             try:
                 copy = copy_allowed(service.gate, owner)
