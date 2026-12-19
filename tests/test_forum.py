@@ -2041,7 +2041,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             self.bot.set_my_commands.assert_any_await(menu(GROUP_COMMANDS, code or "pt"), scope=scope, **kwargs)
         args = self.bot.set_my_commands.await_args
         self.assertEqual({c.command for c in args.args[0]},
-                         {"modo", "atualizar", "historico", "status", "limites", "modelo", "esforco", "conta",
+                         {"modo", "atualizar", "historico", "status", "limites", "modelo", "conta",
                           "vincular", "ajuda", "liberar", "acompanhar", "cancelar_aviso"})
         before = len(self.sent)
         for cmd in ("/account", "/usage", "/help"):
