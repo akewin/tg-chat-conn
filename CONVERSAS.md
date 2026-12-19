@@ -66,6 +66,12 @@ Desde a 1.27.1, se o executável principal do servidor estiver indisponível no 
 
 Se o diagnóstico indicar uma worktree ausente, confira o diretório de execução das conversas e compare os anexos com `git worktree list --porcelain`. Um anexo antigo pode ser compartilhado por várias conversas. Sua ausência não prova perda do histórico nem autoriza remover o vínculo ou arquivar a origem.
 
+### Origem ausente ao abrir uma conversa ramificada
+
+Desde a 1.33.2, se o Codex informar que falta uma origem ao listar turnos no perfil isolado de uma conta autorizada, o Telecode verifica as dependências indicadas por `history_base` no projeto. A consulta pode vir do botão de um alerta privado. O leitor procura o ID exato de cada segmento em `sessions` e `archived_sessions`, inclusive em arquivos `.jsonl.zst`. O caminho da última parte no índice pode ser diferente da parte usada pela ramificação.
+
+O processo mantém vínculos temporários protegidos contra escrita, verifica os fluxos compactados e os limites em bytes e repete somente a consulta de turnos uma vez. Não altera o índice, não desarquiva a origem e não repete o pedido. Uma origem ambígua, ausente, em uso sem prova de estabilidade ou inválida impede a recuperação. A cadeia aceita até 64 arquivos contando o alvo e até 4 GiB de dados descompactados para verificação. Se a leitura falhar, confira /status antes de repetir o pedido. A aprovação solicitada no Desktop continua independente da leitura do alerta.
+
 Na 1.27.0, em tópicos com histórico recuperado, use /status para conferir as origens e toque em Liberar envio para validar a retomada. Se a origem estiver ocupada, o bot indica o nome quando disponível no mesmo grupo e acompanha a liberação com a retomada automática habilitada. Use /cancelar_aviso para parar. Consultar o estado não cria um aviso.
 
 Uma origem pode depender de vários segmentos anteriores da mesma sessão. Em outra conversa ocupada, um segmento numerado ainda sem compressão exige proteção contra escrita, tamanho suficiente e prova de que o arquivo ativo é outro e descende dele. Os intermediários sem compressão também precisam estar protegidos. O executor percorre até 64 segmentos, confere o índice local, o projeto, a sessão, os vínculos e os arquivos originais. Uma origem ainda aberta para escrita continua bloqueada. O acompanhamento não arquiva conversas, não encerra tarefas e não envia pedidos.

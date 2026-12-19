@@ -112,6 +112,9 @@ class ConversationRPC(UsageRPC):
     isolated = False
     integrated = False
     native_tid = None
+    private_reader = False
+    recovered_tid = None
+    source_thread = None
     bound = None
     started = False
     empty_digest = None
@@ -139,17 +142,39 @@ class ConversationRPC(UsageRPC):
         if method in ("thread/list", "thread/read", "thread/turns/list", "thread/queue/list", "thread/goal/get"):
             if self.bound and params.get("threadId") != self.bound:
                 raise DesktopError("Conversa diferente da retomada.")
-            if (self.isolated or self.integrated) and method == "thread/turns/list":
-                self.prepare_sources(params["threadId"])
-            result = await self._request(method, params)
-            if (self.isolated or self.integrated) and method == "thread/read":
+            tid = params.get("threadId")
+            if self.recovered_tid and tid and tid != self.recovered_tid:
+                raise DesktopError("Origem fora da conversa verificada.")
+            if (self.isolated or self.integrated or self.recovered_tid) and method == "thread/turns/list":
+                await self.checked_sources(tid)
+            try:
+                result = await self._request(method, params)
+            except MissingHistory:
+                # Só repete a consulta de leitura, nunca resume ou turn/start.
+                if (method != "thread/turns/list" or not self.private_reader or self.recovered_tid
+                        or self.bound or not canonical_id(tid) or not self.source_thread):
+                    raise
+                self.recovered_tid = tid
+                await self.checked_sources(tid)
+                if not self.sources:
+                    raise
+                result = await self._request(method, params)
+            if (self.isolated or self.integrated or self.private_reader) and method == "thread/read":
                 self.source_thread = result["thread"]
             return result
         return await super().call(method, params)
 
+    async def checked_sources(self, tid):
+        from core.history_sources import validate_compressed, verify
+        self.prepare_sources(tid)
+        if self.sources.compressed:
+            await asyncio.to_thread(validate_compressed, tuple(self.sources.compressed))
+            verify(self.sources)
+            self.sources.compressed.clear()
+
     def prepare_sources(self, tid):
         from core.history_sources import expose, verify
-        if tid != self.native_tid:
+        if tid != (self.native_tid or self.recovered_tid):
             raise DesktopError("Origem fora do tópico.")
         if self.sources is None:
             thread = self.source_thread
@@ -180,8 +205,8 @@ class ConversationRPC(UsageRPC):
             with target.open("rb") as stream:
                 self.empty_digest = hashlib.file_digest(stream, "sha256").digest()
             self.empty_project = project
-        if self.isolated or self.integrated:
-            self.prepare_sources(tid)
+        if self.isolated or self.integrated or self.recovered_tid:
+            await self.checked_sources(tid)
         if self.native_tid and not self.isolated:
             check_writer(self.home, tid, prepare=True, native=True)
         else:
@@ -242,7 +267,7 @@ class ConversationRPC(UsageRPC):
     def verify_writer(self, tid):
         if self.bound != tid or self.process.returncode is not None:
             raise DesktopError("O executor da conversa não está disponível.")
-        if self.isolated or self.integrated:
+        if self.isolated or self.integrated or self.recovered_tid:
             self.prepare_sources(tid)
         if self.native_tid and not self.isolated:
             check_writer(self.home, tid, native=True)
@@ -324,7 +349,10 @@ async def conversation_connection(profile_id, project_channel=None, *, topic=Non
     from contextlib import ExitStack
     with ExitStack() as handles:
         async with run_profile(home, ConversationRPC, conversation=True, project_channel=project_channel,
-                               protected_sources=bool(topic), managed=managed) as client:
+                               protected_sources=bool(topic or project), managed=managed) as client:
+            if not topic and project:
+                client.private_reader, client.project = True, project
+                client.handles, client.sources = handles, None
             if topic:
                 if not canonical_id(topic["tid"]):
                     raise DesktopError("Tópico inválido.")

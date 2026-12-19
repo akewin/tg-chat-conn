@@ -60,6 +60,26 @@ class Sources(list):
     def __init__(self):
         super().__init__()
         self.predecessors = []
+        self.compressed = []
+
+
+def validate_compressed(entries):
+    """Confere cada fluxo inteiro sem gravar texto descompactado."""
+    from compression import zstd
+    try:
+        remaining = 4 * 1024**3
+        for path, offset in entries:
+            size = 0
+            with zstd.open(path, "rb") as stream:
+                while chunk := stream.read(1024**2):
+                    remaining -= len(chunk)
+                    require(remaining >= 0)
+                    if size < offset <= size + len(chunk):
+                        require(chunk[offset - size - 1] == 10)
+                    size += len(chunk)
+            require(size >= offset)
+    except (EOFError, OSError, zstd.ZstdError, SourceError):
+        raise SourceError("Origem compactada incompleta, inválida ou acima do limite de leitura. Envio bloqueado.") from None
 
 
 def predecessor(root, project, path, uid, tid, session, known=(), guarded=()):
@@ -138,7 +158,7 @@ def expose(stack, home, root, target, tid, project):
     seen, links = {current}, Sources()
     while (base := data.get("history_base")) is not None:
         uid = base.get("rollout_id") or base["thread_id"]
-        require(uid not in seen and len(seen) < 64 and base["end_byte_offset"] > 0)
+        require(uid not in seen and len(seen) < 64 and type(base.get("end_byte_offset")) is int and base["end_byte_offset"] > 0)
         seen.add(uid)
         path = find(root, uid)
         try:
@@ -165,6 +185,8 @@ def expose(stack, home, root, target, tid, project):
                 raise SourceBusy(data["id"])
             links.predecessors.append(proof)
         require(path.suffix == ".zst" or path.stat().st_size >= base["end_byte_offset"])
+        if path.suffix == ".zst":
+            links.compressed.append((path, base["end_byte_offset"]))
         if home is None:
             links.append((path, path, path.stat()))
             continue

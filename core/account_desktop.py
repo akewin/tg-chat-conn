@@ -275,8 +275,8 @@ class AccountDesktop(Desktop):
             return self.worker(route.profile_id, channel, topic=self.native_topic, project=self.project, managed=managed)
         if self.native_topic:
             return native_connection(self.native_topic["tid"], channel) if channel else native_connection(self.native_topic["tid"])
-        if managed and self.isolated_topics:
-            return self.worker(route.profile_id, managed=True)
+        if self.isolated_topics:
+            return self.worker(route.profile_id, channel, project=self.project, managed=managed)
         return self.worker(route.profile_id, channel) if channel else self.worker(route.profile_id)
 
     def _native_stamp(self, thread, rpc):

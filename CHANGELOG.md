@@ -1,5 +1,10 @@
 # Telecode AI
 
+## 1.33.2 · Histórico de conversas ramificadas
+
+- Ao abrir um alerta com uma conta autorizada no perfil isolado, o bot pode recuperar as origens arquivadas da conversa e repetir a leitura uma vez.
+- O leitor verifica os arquivos compactados e os pontos de corte da ramificação. A recuperação não repete envios nem aprova ações.
+
 ## 1.33.1 · Horário do Pacífico no reset geral
 
 - Cole o anúncio no Telegram privado ou no Windows. O editor entende expressões como “tomorrow by 4pm PST” e “amanhã às 16h PT”.
