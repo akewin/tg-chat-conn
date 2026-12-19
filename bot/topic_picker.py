@@ -1,4 +1,5 @@
 """Seleção de tópicos no privado. Toda confirmação é descartável."""
+import asyncio
 import time
 
 from core.command_names import command_ref, instructions
@@ -7,6 +8,54 @@ from bot.forum import TOPICS, STALE, title_forum
 from bot.selection import snapshot
 from bot.topic_sync import MODES, BATCH, configure, preview, apply_batch
 from core.desktop_rpc import DesktopError
+
+
+async def unlinked(service, owner, group):
+    from bot.topic_import import linked
+    bound = linked(group)
+    rows, cursors, cursor = {}, set(), None
+    while True:
+        page, cursor = await service.topic_candidates(owner, cursor=cursor)
+        for tid, title, created in page:
+            if tid not in bound:
+                rows[tid] = (tid, title, created)
+        if not cursor:
+            return list(rows.values())
+        if cursor in cursors:
+            raise DesktopError("Paginação inválida. Atualize a lista.")
+        cursors.add(cursor)
+
+
+def reason(group, service, tid, title, created):
+    from bot.topic_import import conflict, excluded
+    from bot.forum import title_hash
+    from bot.topic_sync import occupied
+    job = group.get("job") or {}
+    if tid in group.get("uncertain", []):
+        return "⚠️ Criação incerta · confira o grupo antes de repetir"
+    if tid in excluded(group) or conflict(group, title_hash(title)):
+        return "🔗 Tópico existente · confira o vínculo no grupo"
+    if tid in job.get("queue", {}):
+        return "📥 Importação pausada" if job.get("paused") else "📥 Na fila de importação"
+    if tid in job.get("pending", {}):
+        return "📚 Histórico pendente · gerencie a importação"
+    if service.outbox.pending(tid):
+        return "🧾 Envio pendente · confira /status"
+    busy = occupied(tid)
+    if busy:
+        return "🔒 Em uso no PC · criação com envio bloqueado"
+    if busy is None:
+        return "⚪ Trava não confirmada · revisar seleção"
+    if any(p["saved"]["thread_id"] == tid and p["until"] > time.time()
+           for p in group.get("suggestions", {}).values()):
+        return "💬 Sugestão aguardando confirmação"
+    if tid in group.get("seen", []):
+        return "👁 Já analisada · sem vínculo atual"
+    if group.get("sync") == "manual":
+        return "✋ Sincronização manual"
+    if created and created <= group.get("since", 0):
+        return "🕓 Anterior à sincronização"
+    return "🔎 Sem vínculo · histórico será conferido na revisão"
 
 
 async def picker(forum, update, context, action, key, *args):
@@ -44,6 +93,9 @@ async def picker(forum, update, context, action, key, *args):
         hint = "Escolha uma conversa." if plain else "Marque até cinco conversas. Cada uma terá seu próprio tópico."
         return await panel(update, context, f"{heading}\n\n{target}\n\nDigite parte do título ou toque em Listar recentes.\n\n{hint}",
                            [("🕓 Listar recentes", ("topics_pick_query", key, proof, "")), TOPICS])
+    if action == "topics_pick_missing" and not plain:
+        await forum.check(owner, key)
+        args = (proof, None, await unlinked(service, owner, group), None, (), 0)
     if args[0] != proof:
         raise DesktopError(instructions(STALE))
     if action == "topics_pick_set":
@@ -63,6 +115,8 @@ async def picker(forum, update, context, action, key, *args):
         if action == "topics_pick_review":
             batch = await preview(forum, owner, service, chosen)
             titles = "\n".join(f"• {name} · {saved['thread_id'][-8:]}" for saved, name, _ in batch)
+            if any(getattr(ctx, "reservation", None) for _, _, ctx in batch):
+                titles += "\n\n🔒 Conversas ocupadas terão o envio bloqueado até validar o histórico original."
             verb = "Confirmar vínculo" if plain else "Criar tópico" if len(batch) == 1 else f"Criar {len(batch)} tópicos"
             return await panel(update, context, f"🔗 {verb}?\n\n{target}\n\n{titles}\n\n"
                                "O título e os limites ficarão visíveis no grupo. Cada envio confirmado "
@@ -82,7 +136,13 @@ async def picker(forum, update, context, action, key, *args):
     def button(op, pos, *extra):
         return ("topics_pick_" + op, key, proof, query, rows, cursor, chosen, pos, *extra)
     buttons = []
-    for tid, title, _ in rows[offset:offset+8]:
+    details = []
+    for tid, title, created in rows[offset:offset+8]:
+        if query is None and tid not in linked:
+            status = await asyncio.to_thread(reason, group, service, tid, title, created)
+            details.append(f"💬 {title_forum(title)[:54]} · {tid[-8:]}\n{status}")
+            if status.startswith(("⚠️", "🔗", "📥", "📚", "🧾")):
+                continue
         if tid in linked:
             mark, cmd = "🔗", button("page", offset)
         elif len(chosen) >= limit and tid not in chosen:
@@ -97,5 +157,9 @@ async def picker(forum, update, context, action, key, *args):
     if chosen:
         buttons.insert(0, (f"Revisar seleção ({len(chosen)})", button("review", offset)))
     buttons += [("🔎 Nova pesquisa", ("topics_pick_search", key)), TOPICS]
+    if query is None:
+        buttons += [("🔄 Atualizar lista", ("topics_pick_missing", key))]
+        body = "\n\n".join(details) or "Nenhuma conversa sem vínculo nesta página."
+        return await panel(update, context, f"🔍 Conversas não vinculadas · {len(rows)}\n\n{target}\n\n{body}", buttons)
     await panel(update, context, f"🔎 Escolha as conversas\n\n{target}\n\n" + (
         f"Selecionadas · {len(chosen)}/{limit}\n\n▫️ Toque para marcar\n🔗 Já vinculada" if rows else "Nenhuma conversa encontrada."), buttons)

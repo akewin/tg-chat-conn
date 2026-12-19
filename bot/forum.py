@@ -438,7 +438,20 @@ class Forum:
             if proof != expected or marker != recovery:
                 raise DesktopError(instructions(STALE))
         else:
-            view, name, _, _ = await service.history(owner, expected["thread_id"], structured=True)
+            from bot.topic_sync import occupied
+            marker = getattr(context, "reservation", None)
+            tid = expected["thread_id"]
+            if created_here and not group.get("plain") and (marker or await asyncio.to_thread(occupied, tid)):
+                from bot.topic_import import conflict, excluded
+                from bot.topic_recovery import metadata
+                if exclusive or tid in excluded(group) or conflict(group, title_hash(title)):
+                    raise DesktopError(instructions(STALE))
+                proof, name, updated, recovery = await metadata(self, owner, service, tid)
+                if proof != expected or (marker and marker != recovery):
+                    raise DesktopError(instructions(STALE))
+                view = updated.user_data["link"]
+            else:
+                view, name, _, _ = await service.history(owner, expected["thread_id"], structured=True)
         if (title_forum(name) != title or snapshot(service, owner, self.scope, view) != expected):
             raise DesktopError(instructions(STALE))
         topics = group["topics"]
@@ -900,7 +913,8 @@ class Forum:
             if plain:
                 buttons.insert(0, ("🔗 Vincular conversa ao grupo", ("topics_preview", key, None, None)))
         if action == "topics_new" and not plain:
-            options = [("🔎 Buscar conversa", ("topics_pick_search", key))]
+            options = [("🔎 Buscar conversa", ("topics_pick_search", key)),
+                       ("🔍 Conversas não vinculadas", ("topics_pick_missing", key))]
             if tid and not found:
                 options.insert(0, ("➕ Criar tópico da conversa", ("topics_preview", key, None, None)))
             return await panel(update, context, lines[0] + "\n\n➕ Novo tópico\n"
@@ -985,7 +999,8 @@ class Forum:
             return
         command = (message.text or "").strip().lower()
         if not query and command.startswith("/"):
-            command = canonical(command, self.bot.username)
+            head = canonical(command.split()[0], self.bot.username)
+            command = head if head == "/effort" else canonical(command, self.bot.username)
             if command == "/link":
                 self.offers.pop(topic, None)
                 return await self.request_link(owner, chat, topic if topic and topic > 1 else None)
@@ -1011,7 +1026,7 @@ class Forum:
                 return sent
             await self.check(owner, group["key"])
             return await self.bot.send_message(text=help_message, protect_content=self.protect(owner), **options, **styled(help_message))
-        if group and command in ("/account", "/usage", "/model", "/mode", "/release", "/watch", "/unwatch") and str(1 if group.get("plain") else topic) not in group["topics"]:
+        if group and command in ("/account", "/usage", "/model", "/effort", "/mode", "/release", "/watch", "/unwatch") and str(1 if group.get("plain") else topic) not in group["topics"]:
             await self.check(owner, group["key"])
             return await self.private(owner, f"Abra uma conversa vinculada ou use {command_ref('topics')} para configurar o grupo.")
         if group and (bool(topic and topic > 1) == group.get("plain", False)):

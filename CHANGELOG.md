@@ -1,5 +1,10 @@
 # Telecode AI
 
+## 1.31.0 · Conversas não vinculadas
+
+- Confira no privado quais conversas ainda estão sem tópico e os motivos conhecidos.
+- Crie tópicos de conversas em uso no PC com envio bloqueado até validar o histórico original.
+
 ## 1.30.4 · Verificação antes do envio
 
 - Se o Windows falhar temporariamente ao consultar os processos ou ler o Codex, o bot repete a verificação uma vez, sem reenviar a mensagem.

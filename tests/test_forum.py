@@ -2041,7 +2041,7 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             self.bot.set_my_commands.assert_any_await(menu(GROUP_COMMANDS, code or "pt"), scope=scope, **kwargs)
         args = self.bot.set_my_commands.await_args
         self.assertEqual({c.command for c in args.args[0]},
-                         {"modo", "atualizar", "historico", "status", "limites", "modelo", "conta",
+                         {"modo", "atualizar", "historico", "status", "limites", "modelo", "esforco", "conta",
                           "vincular", "ajuda", "liberar", "acompanhar", "cancelar_aviso"})
         before = len(self.sent)
         for cmd in ("/account", "/usage", "/help"):
@@ -2895,6 +2895,34 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
             await step(self.forum, 42)
         self.assertTrue(self.forum.group["job"]["paused"])
         self.bot.create_forum_topic.assert_awaited_once()
+
+    async def test_unlinked_busy_topic_uses_metadata_and_blocks_send(self):
+        await self.authorize()
+        original = self.b.call
+
+        async def read(method, params):
+            if method == "thread/turns/list":
+                self.assertEqual(params["itemsView"], "notLoaded")
+                return dict(data=[dict(self.b.turn, itemsView="notLoaded", items=[])], nextCursor=None)
+            return await original(method, params)
+
+        with patch("bot.topic_sync.occupied", return_value=True), patch.object(self.b, "call", read):
+            page = await self.click(self.keys(await self.new_topic())["🔍 Conversas não vinculadas"])
+            self.assertIn("Em uso no PC", page.args[0])
+            page = await self.click(next(v for k, v in self.keys(page).items() if k.startswith("▫️")))
+            page = await self.click(self.keys(page)["Revisar seleção (1)"])
+            self.assertIn("envio bloqueado", page.args[0])
+            self.bot.create_forum_topic.assert_not_called()
+            button = self.keys(page)["Criar tópico"]
+            await self.click(button)
+            row = self.forum.load(42)["topics"]["12"]
+            self.assertIn("recovery", row)
+            self.assertEqual(row["saved"]["thread_id"], "original")
+            await self.group("teste")
+            self.b.start_turn.assert_not_called()
+            page = await self.click(self.keys(await self.new_topic())["🔍 Conversas não vinculadas"])
+            self.assertIn("não vinculadas · 0", page.args[0])
+            self.bot.create_forum_topic.assert_awaited_once()
 
     async def reserve_pending(self):
         from bot.topic_sync import configure

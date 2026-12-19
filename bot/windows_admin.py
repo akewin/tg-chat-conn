@@ -385,6 +385,8 @@ async def manage(req):
                     require(isinstance(tids, list) and all(isinstance(t, str) for t in tids))
                     batch = await preview(forum, owner, service, tids)
                     notice += "\n".join(f"• {title} · {s['thread_id'][-8:]}" for s, title, _ in batch)
+                    if any(getattr(ctx, "reservation", None) for _, _, ctx in batch):
+                        notice += "\n🔒 Conversas ocupadas terão o envio bloqueado até validar o histórico."
                     notice += ("\n\nCriar tópicos com títulos e limites? Cada envio confirmado poderá "
                                "compartilhar o histórico original com esta conta.")
                 require(await asyncio.to_thread(confirm_at_pc, notice, "Telecode AI · Tópicos"), "Cancelado.")
