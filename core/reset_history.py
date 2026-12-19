@@ -70,10 +70,20 @@ def gain(event):
     return max(0, event["after"][1] - event["before"][1])
 
 
+def probable_weekly_reset(event):
+    """Não atribuir ao dia da consulta mudanças ocorridas durante uma pausa."""
+    kinds = set(event["kinds"])
+    return (0 <= event["at"] - event.get("since", event["at"]) <= 1800
+            and gain(event) > 0 and bool(kinds & {"early", "bank"})
+            and not kinds.intersection({"weekly", "unknown"}))
+
+
 def describe(event):
     labels = " · ".join(LABELS[k] for k in event["kinds"])
     stamp = datetime.fromtimestamp(event["at"])
     lines = [f"🔄 {labels}", f"Detectado em {stamp:%d/%m %H:%M}"]
+    if "unknown" in event["kinds"] and event["at"] - event.get("since", event["at"]) > 1800:
+        lines.append("Houve uma pausa nas leituras. Não é possível confirmar um reset.")
     for label, before, after in zip(("⏳ 5h", "📆 Semanal", "🎟 Créditos"), event["before"], event["after"]):
         if None not in (before, after) and before != after:
             unit = "" if label.startswith("🎟") else "%"

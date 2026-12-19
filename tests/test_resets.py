@@ -68,6 +68,27 @@ class Events(unittest.TestCase):
         history = [[0,100,604800,100], [900,10,604800,10], [1000,100,604800,100], [1900,40,604800,20]]
         self.assertEqual(sum(a[1]-b[1] for a,b in intervals(history)),150)
 
+    def test_daily_marker_requires_early_weekly_gain(self):
+        from core.reset_history import probable_weekly_reset, describe
+        for before, after, elapsed, expected in (
+            (sample(soon=200), sample(100), 300, False),
+            (sample(end=200), sample(w=100), 300, False),
+            (sample(), sample(100), 300, False),
+            (sample(), sample(100,100), 1800, True),
+            (sample(), sample(100,100,0), 300, True),
+            (sample(end=200), sample(100,100), 300, False),
+            (sample(), sample(100,100,0), 1801, False),
+            (sample(), sample(100,100,soon=40000), 28800, False),
+        ):
+            with self.subTest(before=before, after=after, elapsed=elapsed):
+                state = {}
+                observe(state, before, 1)
+                event = observe(state, after, elapsed+1)
+                self.assertEqual(probable_weekly_reset(event), expected)
+                if elapsed > 1800:
+                    self.assertIn("pausa", describe(event))
+                    self.assertEqual(event["kinds"], ["unknown"])
+
     def test_missing_and_long_interval(self):
         state = {}
         observe(state,sample(),1)

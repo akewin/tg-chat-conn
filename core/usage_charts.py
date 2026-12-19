@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from core.token_history import UNKNOWN, collect
+from core.reset_history import probable_weekly_reset
 
 MODES = ("Modelo", "Esforço", "Modelo + esforço", "Semanas", "Chats", "Contas", "Horários", "Cotas", "Ciclos", "Capacidade", "Metas", "Prompts", "Resets · 90 dias", "Evolução do saldo")
 COLORS = ("#1266ba", "#00937f", "#8857cf", "#dc7532", "#c14375", "#428ba1", "#67778a")
@@ -365,11 +366,11 @@ def render(data, mode=0, account="all", days=14):
                         box(x-width*.34, min(y, 899), width*.68, max(2, h), COLORS[j])
         if mode < 3 and total:
             marks = {(stamp.date()-start).days for stamp, _, e in events
-                     if any(a>b for a,b in zip(e["after"][:2], e["before"][:2]))}
+                     if probable_weekly_reset(e)}
             for i in marks:
                 box(195+width*(i+.5)-6, 962, 12, 12, COLORS[3], 6)
             if marks:
-                text(1124, 992, "Ponto laranja · dia com recarga", 19, NOTE, anchor="rm")
+                text(1124, 992, "Ponto laranja · provável reset semanal antecipado", 19, NOTE, anchor="rm")
     elif mode == 5:
         groups = defaultdict(Counter)
         for row in rows:
