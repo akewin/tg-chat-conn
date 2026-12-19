@@ -61,7 +61,21 @@ class Account:
 
 class UsageTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        directory = tempfile.TemporaryDirectory()
+        self.root = Path(directory.name)
+
+        async def cleanup():
+            # Mesmo tratamento da retenção transitória do Windows nos testes de conversas.
+            for attempt in range(11):
+                try:
+                    directory.cleanup()
+                    return
+                except OSError as exc:
+                    if getattr(exc, "winerror", None) not in (32, 145) or attempt == 10:
+                        raise
+                    await asyncio.sleep(.1)
+
+        self.addAsyncCleanup(cleanup)
         self.enterContext(patch.object(Config, "TELEGRAM_BOT_TOKEN", "123:test"))
         self.enterContext(patch("core.usage_profiles.usage_root", return_value=self.root))
         self.enterContext(patch("core.usage_profiles.login_destinations",

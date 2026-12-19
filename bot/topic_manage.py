@@ -1,4 +1,5 @@
 """Configuração e importação no privado do proprietário."""
+from core.command_names import command_ref, instructions
 from bot.desktop_panels import panel
 from bot.forum import STALE, TOPICS, title_forum
 from bot.selection import snapshot
@@ -33,7 +34,7 @@ async def manage(forum, update, context, action, key, *args):
         if proof:
             buttons.append(("Remover padrão e voltar ao manual", ("topics_setup_clear", key, proof)))
         return await show("👤 Escolha a conta padrão para novos tópicos." if routes else
-                          "Autorize uma conta em /accounts.", buttons)
+                          f"Autorize uma conta em {command_ref('accounts')}.", buttons)
     if action == "topics_setup_clear":
         if job or args[0] != proof:
             raise DesktopError("Confira a importação e a conta padrão.")
@@ -50,12 +51,12 @@ async def manage(forum, update, context, action, key, *args):
                               "Os tópicos existentes manterão suas contas. As sugestões pendentes serão encerradas.",
                               [("✅ Usar como padrão", ("topics_setup_save", key, route, selected, proof))])
         if args[1:] != (selected, proof):
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         configure(forum, owner, key, group.get("sync", "assist"), service)
         return await show("✅ Conta padrão · " + route.title)
     if action == "topics_setup_reverse":
         return await show("📲 Telegram → Codex\n\nAssistida · pede confirmação no privado.\n"
-                          "Automática · cria a conversa vazia ao abrir um tópico.\nManual · use /vincular.",
+                          f"Automática · cria a conversa vazia ao abrir um tópico.\nManual · use {command_ref('link')}.",
                           [(label, ("topics_setup_preview", key, mode)) for mode, label in MODES.items()])
     if action == "topics_setup_preview" and args[0] == "manual":
         forum.offers.clear()
@@ -63,7 +64,7 @@ async def manage(forum, update, context, action, key, *args):
         return await show("Telegram → Codex · Manual")
     if action == "topics_import_reserve":
         if not job or job["token"] != args[0] or job["queue"] or not job.get("pending"):
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         return await show(f"🔒 Criar até {len(job['pending'])} tópicos bloqueados?\n\n"
                           "Os títulos ficarão visíveis no grupo. Nenhuma mensagem será copiada. "
                           "Cada tópico terá o botão 🔄 Recuperar. O envio continuará bloqueado "
@@ -87,7 +88,7 @@ async def manage(forum, update, context, action, key, *args):
         if not job:
             return await show("O lote já foi encerrado. Confira o resultado no aviso da importação.")
         if args[0] != job["token"]:
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
     if action == "topics_import_pending":
         offset = args[1]
         positions = sorted(item[1] for item in job.get("pending", {}).values())
@@ -139,7 +140,7 @@ async def manage(forum, update, context, action, key, *args):
         track(forum, owner, key, job, message.message_id, not copy_allowed(forum.gate, owner))
         return message
     else:
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     buttons = []
     preview = ""
     if rows:

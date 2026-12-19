@@ -2,6 +2,7 @@
 from telegram.ext import ApplicationHandlerStop, ExtBot
 from telegram.error import TelegramError
 
+from bot.i18n import canonical
 from core import security
 
 
@@ -23,7 +24,8 @@ async def screen(update, context):
             policy.record("deny_private")
             raise ApplicationHandlerStop
         policy.record("private" if valid else "deny_private")
-        if valid and update.message and (message.text or "").strip().split(" ", 1)[0].split("@")[0].lower() == "/lock":
+        parts = (message.text or "").split(maxsplit=1)
+        if valid and update.message and parts and canonical(parts[0].split("@")[0]) == "/lock":
             policy.record("revoke")
     elif not valid or "forum" not in context.bot_data or chat.type not in ("group", "supergroup"):
         policy.record("deny_group")

@@ -3,6 +3,7 @@
 import time
 from dataclasses import replace
 
+from core.command_names import command_ref
 from core.consumption import configure, current, describe
 from bot.desktop_ui import ACCOUNTS, HOME
 from bot.private_menu import refresh_pin
@@ -47,7 +48,7 @@ async def show_aliases(update, context, panel, page=0, *, deadlines=False):
         return await panel(update, context, "🎯 Prazos de consumo\n\nEscolha uma conta. O prazo muda a prioridade, "
                            "sem alterar a renovação real nem gerar consumo.", buttons)
     notice = ("Escolha uma conta para definir, alterar ou remover o nome curto." if rows
-              else "Cadastre uma conta em /accounts para escolher um nome curto.")
+              else f"Cadastre uma conta em {command_ref('accounts')} para escolher um nome curto.")
     await panel(update, context, "✏️ Apelidos das contas\n\n" + notice, buttons)
 
 
@@ -57,7 +58,7 @@ async def start_alias(update, context, panel, scope, row):
     verify_scope(service.gate, owner, scope)
     rows = list_accounts(service.gate, owner, scope)
     if row not in rows:
-        raise DesktopError("O cadastro mudou. Abra /accounts novamente.")
+        raise DesktopError(f"O cadastro mudou. Abra {command_ref('accounts')} novamente.")
     emails = await account_emails(service.gate, owner, scope, rows, {row.tag},
                                   active=row.tag, desktop=service.connector)
     verify_scope(service.gate, owner, scope)
@@ -104,7 +105,7 @@ async def deadline_menu(update, context, panel, scope, row, mode=None, expected=
     owner = update.effective_user.id
     rows = list_accounts(gate, owner, scope)
     if row not in rows:
-        raise DesktopError("A conta mudou. Abra /accounts novamente.")
+        raise DesktopError(f"A conta mudou. Abra {command_ref('accounts')} novamente.")
     plan = current(gate, owner, scope, row.tag)
     label = names(gate, owner).get(row.tag, f"Conta {rows.index(row)+1}")
     header = f"🎯 {label} · {workspace_label(row.kind)}\nPrazo atual · {describe(plan)}\n\n"
@@ -118,8 +119,9 @@ async def deadline_menu(update, context, panel, scope, row, mode=None, expected=
     if mode == "off":
         return await finish_deadline(update, context, panel, scope, row, mode, expected, "")
     if plan != expected:
-        raise DesktopError("O prazo mudou. Abra /accounts novamente.")
-    hint = ("Digite a data e a hora no formato DD/MM/AAAA HH:MM, no horário do PC. Vale para o ciclo atual."
+        raise DesktopError(f"O prazo mudou. Abra {command_ref('accounts')} novamente.")
+    hint = ("Digite a data e a hora no formato DD/MM/AAAA HH:MM, no horário do PC. "
+            "Para recuperar um prazo vencido, repita a última data registrada neste ciclo."
             if mode == "fixed" else "Digite o número de horas antes de cada renovação semanal (1 a 167). Exemplo: 24.")
     await panel(update, context, header + hint + "\nResponda em até 5 minutos. Esse texto não será enviado ao Codex.",
                 [("Cancelar", ("deadlines",))])
@@ -135,7 +137,7 @@ async def finish_deadline(update, context, panel, scope, row, mode, expected, te
         rows = list_accounts(service.gate, owner, scope)
         label = names(service.gate, owner).get(row.tag, f"Conta {rows.index(row)+1}" if row in rows else "Conta")
         result = (f"✅ Prioridade atualizada\n\n👤 {label} · {workspace_label(row.kind)}\n"
-                  f"🎯 {describe(plan)}\n\nConfira a previsão em /usage.")
+                  f"🎯 {describe(plan)}\n\nConfira a previsão em {command_ref('usage')}.")
     except DesktopError as exc:
         result = "⚠️ Nada alterado\n\n" + str(exc)
     await panel(update, context, result, [("🎯 Prazos de consumo", ("deadlines",)), ACCOUNTS, HOME])

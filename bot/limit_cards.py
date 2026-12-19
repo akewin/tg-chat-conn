@@ -49,6 +49,14 @@ def _meter(value, width):
     return "█" * filled + "░" * (width-filled)
 
 
+def status_metrics(service, owner, scope, view, tag):
+    """Resumo do /status, separado do formato compacto do fixado."""
+    from core.prompt_usage import pin_metrics
+    model, count, percent = pin_metrics(service, owner, scope, view, tag)
+    return (f"{model}\n\n📊 Consumo · últimas 24h\n"
+            f"Tokens · {count}\nCota semanal usada · {percent}")
+
+
 def limit_card(status, now=None, *, dates=True, compact=False):
     if not isinstance(status, Availability):
         return status.text if dates else status.relative
@@ -85,10 +93,11 @@ def limit_card(status, now=None, *, dates=True, compact=False):
         if status.expiry and 0 < status.expiry-now <= 48*3600:
             what = "⏰ " + what
         lines.append(what + _time(status.expiry, now, dates) if status.expiry and status.expiry > now else "Validade indisponível")
-    if status.target and status.resets[1] and status.target < status.resets[1]:
-        due = "Termina " + _time(status.target, now, dates) if status.target > now else "Vencido neste ciclo"
-        lines += ["", "🎯 Prazo de consumo", due]
-    if not compact and status.goal:
+    if status.overdue and dates and not compact:
+        lines += ["", f"🎯 Prazo de consumo · {datetime.fromtimestamp(status.target):%d/%m %H:%M}"]
+    elif week and status.target and status.resets[1] and now < status.target < status.resets[1]:
+        lines += ["", "🎯 Prazo de consumo", "Termina " + _time(status.target, now, dates)]
+    if not compact and status.goal and not status.overdue:
         lines += ["", *_pace(status.goal, now, dates)]
     if not compact and status.target and week:
         source = "observado" if status.measured else "inicial"

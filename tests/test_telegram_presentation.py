@@ -82,6 +82,40 @@ class Limits(unittest.TestCase):
         self.assertNotRegex(limit_card(self.status(), self.now, dates=False), r"\d\d/\d\d \d\d:")
         self.assertNotIn("Estimativa · ", limit_card(self.status(), self.now, dates=False))
 
+    def test_status_spaces_notice_limits_model_and_usage(self):
+        from unittest.mock import patch
+        from bot.limit_cards import status_metrics
+        from bot.telegram_rich import content
+        with patch("core.prompt_usage.pin_metrics", return_value=("🛠 Modelo <A> · Médio", "119.738.944", "—")):
+            metrics = status_metrics(None, 42, "scope", None, "tag")
+        text = ("💬 Título\n👤 Conta · Business\n\n📨 Confira o PC.\n\n📊 Limites da conta\n"
+                + limit_card(self.status(), self.now, dates=False, compact=True) + "\n\n" + metrics)
+        self.assertIn("Médio\n\n📊 Consumo · últimas 24h\nTokens · 119.738.944\nCota semanal usada · —", text)
+        html = content(text, limits=True)
+        self.assertGreaterEqual(html.count("</p><br><p>"), 4)
+        self.assertIn("Modelo &lt;A&gt;", html)
+        self.assertIn("119.738.944", html)
+        self.assertIn("<code>", html)
+
+    def test_compact_header_compares_identical_windows_without_duplicate_balance(self):
+        from bot.desktop_usage import _overview
+        from bot.telegram_rich import limits_html, EXPAND
+        warning = "⚠️ Pode sobrar saldo semanal em 1 conta."
+        summary = _overview({"readings": (7, 7), "bars": [[71.9, 0, 28.1], [47.1, 7.5, 45.4]],
+                             "text": "📊 Capacidade geral\n" + warning}, False)
+        page, = pages([], True, summary, detailed=False)
+        visible = page.partition(EXPAND)[0]
+        self.assertIn("Saldo médio · 7 de 7 contas", visible)
+        self.assertIn("Disponível · 5h 71,9% · semanal 54,6%", visible)
+        self.assertIn("Usável agora · 5h 71,9% · semanal 47,1%", visible)
+        self.assertNotIn("tempo até renovar", visible)
+        html = limits_html(page).partition("<details>")[0]
+        self.assertIn("<th>5h</th><th>Semanal</th>", html)
+        self.assertIn("<b>47,1%</b>", html)
+        self.assertIn("<td>28,1%</td><td>45,4%</td>", html)
+        self.assertIn(warning, html)
+        self.assertEqual(_overview({"text": "sem leituras", "bars": []}, False), "sem leituras")
+
     def test_compact_sections_and_expiry(self):
         from dataclasses import replace
         from bot.telegram_rich import limits_html, EXPAND
@@ -262,6 +296,51 @@ class Native(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TimedOut):
             await send_panel(bot, text, chat_id=42, protect_content=True)
         request.post.assert_awaited_once()
+
+    def test_command_spans_skip_body_preview_paths_and_foreign_bot(self):
+        from bot.telegram_rich import content, payload
+        from bot.desktop_ui import Body
+        body = Body("Você\n/lock  /contas\nCodex\n/usage", (), "")
+        text = "🔐 Confira /contas.\n\n" + body.text + "\n\nUse /atualizar."
+        text += "\nhttps://example.org/usage C:/temp/model /modelo@outro /contas_xyz"
+        text += "\n📝 Prévia da resposta\n/desparear"
+        raw = text.encode("utf-16-le")
+        entities = styled(text, body=body)["entities"]
+        self.assertEqual([raw[e.offset*2:(e.offset+e.length)*2].decode("utf-16-le")
+                          for e in entities if e.type == MessageEntity.BOT_COMMAND], ["/contas", "/atualizar"])
+        self.assertFalse(content(text, body))
+        self.assertTrue(payload(content("💬 /lock\n\n📁 Exemplo"))["skip_entity_detection"])
+        self.assertTrue(payload(content("Histórico\n" + body.text, body))["skip_entity_detection"])
+
+    async def test_bilingual_commands_in_send_edit_and_native_fallback(self):
+        import json
+        from unittest.mock import AsyncMock
+        from telegram.ext import ExtBot
+        from telegram.request import BaseRequest
+        from telegram.error import BadRequest
+        from bot.i18n import DESKTOP_COMMANDS, help_text
+        from bot.desktop_ui import send_panel
+        from bot.telegram_rich import content, edit_rich
+        request = AsyncMock(spec=BaseRequest)
+        bot = ExtBot("123456:TEST", request=request)
+        msg = dict(message_id=13, date=1, chat=dict(id=42, type="private"))
+        request.post.return_value = msg
+        for lang, expected in (("pt", "/contas"), ("en", "/accounts")):
+            text = help_text(DESKTOP_COMMANDS, lang)
+            result = await send_panel(bot, text, chat_id=42, protect_content=True)
+            await edit_rich(result, content(text))
+            for call in request.post.await_args_list[-2:]:
+                rich = json.loads(call.kwargs["request_data"].json_parameters["rich_message"])
+                self.assertFalse(rich["skip_entity_detection"])
+                self.assertIn(expected, rich["html"])
+            request.post.side_effect = [BadRequest("Can't parse rich message"), msg]
+            await send_panel(bot, text, chat_id=42, protect_content=True)
+            params = request.post.await_args.kwargs["request_data"].json_parameters
+            commands = [e for e in json.loads(params["entities"]) if e["type"] == "bot_command"]
+            raw = text.encode("utf-16-le")
+            self.assertIn(expected, [raw[e["offset"]*2:(e["offset"]+e["length"])*2].decode("utf-16-le")
+                                     for e in commands])
+            request.post.side_effect = None
 
     async def test_telegram_wire_format_and_errors(self):
         from unittest.mock import AsyncMock

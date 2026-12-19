@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 
+from core.command_names import command_ref
 from bot.limit_cards import limit_card
 from bot.telegram_rich import DIVIDER, EXPAND, content, reply_rich
 from bot.private_menu import pin_target, refresh_pin
@@ -58,12 +59,16 @@ def _overview(overview, detailed):
     if detailed or not overview.get("bars"):
         return full
     from core.capacity import pct
-    lines = [overview["compact"]]
-    for label, (usable, _, used) in zip(("5h", "Semanal"), overview["bars"]):
-        lines.append(f"{label} · {pct(usable)} usável · {pct(used)} consumido")
-    lines.extend(line for line in full.splitlines()
-                 if line.startswith(("⚠", "Sem capacidade", "Primeiro expira", "🎟"))
-                 and line != "🎟 Resets bancados · 0")
+    valid, total = overview["readings"]
+    coverage = "1 conta" if total == 1 else f"{valid} de {total} contas"
+    lines = [f"Saldo médio · {coverage}"]
+    five, week = overview["bars"]
+    for label, a, b in (("Disponível", sum(five[:2]), sum(week[:2])),
+                        ("Usável agora", five[0], week[0]), ("Consumido", five[2], week[2])):
+        lines.append(f"{label} · 5h {pct(a)} · semanal {pct(b)}")
+    for line in full.splitlines():
+        if line.startswith(("⚠", "Sem capacidade", "Primeiro expira", "🎟")) and line != "🎟 Resets bancados · 0":
+            lines.extend(["", line])
     return "\n".join(lines) + EXPAND + "Capacidade e previsões\n" + full
 
 
@@ -91,10 +96,8 @@ def _card(block, row, badges, detailed):
 
 
 def pages(blocks, priority=True, summary="", *, rows=(), badges=None, detailed=True):
-    body = time.strftime("📊 Limites do Codex\n🕒 %d/%m às %H:%M · horário do PC")
-    body += "\n" + ("⚡ Prioridade de uso" if priority else "🔤 Ordem por apelido")
-    if not detailed:
-        body += "\nSaldo disponível · tempo até renovar"
+    body = time.strftime("📊 Limites do Codex\n🕒 %d/%m · %H:%M (PC)")
+    body += "   " + ("⚡ Prioridade" if priority else "🔤 Apelido")
     if summary:
         body += "\n\n" + summary
     divider = f"\n\n{DIVIDER}\n\n"
@@ -169,6 +172,7 @@ async def show_usage(message, data, owner, scope, *, destination=None, context=N
         toggle = ("📋 Compacto", "usage_compact") if detailed else ("📊 Detalhado", "usage_detail")
         keyboard = quick_keys([[toggle, ("🔄 Atualizar limites", "usage")], [order_button(priority, "usage")],
                                [("📈 Gráficos de consumo", "charts"), ("🔔 Alerta geral", "capacity")],
+                               *([[("⏱️ Ciclos de 5h", "cycles")]] if getattr(service, "allow_input", False) else []),
                                [("👤 Contas", "accounts"), ("🏠 Menu", "home")]])
         await respond(message, gate, owner, parts[-1], keyboard, limits=True)
         if target and target[2] in balances:
@@ -192,7 +196,9 @@ async def usage_command(update, context, *, enrollment_scope=None, destination=N
         return
     data = context.bot_data
     try:
+        from bot.i18n import select_language
         scope = scope_for(data["desktop"].gate, user.id)
+        select_language(data["desktop"].gate, user.id, user, scope)
     except DesktopError:
         return
     query = update.callback_query
@@ -200,13 +206,13 @@ async def usage_command(update, context, *, enrollment_scope=None, destination=N
     if query and isinstance(query.data, str) and query.data.startswith("usage:"):
         # Painéis de versões anteriores não autorizam abrir um login.
         if not query.data.endswith(":refresh"):
-            await query.answer("Botão expirado. O cadastro agora fica em /accounts.", show_alert=True)
+            await query.answer(f"Botão expirado. O cadastro agora fica em {command_ref('accounts')}.", show_alert=True)
             return
         await query.answer()
     if add and enrollment_scope != scope:
-        raise DesktopError("O pareamento mudou. Abra /accounts novamente.")
+        raise DesktopError(f"O pareamento mudou. Abra {command_ref('accounts')} novamente.")
     if (add and destination not in login_destinations()) or (not add and destination is not None):
-        raise DesktopError("Escolha novamente o destino em /accounts.")
+        raise DesktopError(f"Escolha novamente o destino em {command_ref('accounts')}.")
     now = time.monotonic()
     current = data.get("usage_task")
     if current and not current.done():

@@ -95,7 +95,7 @@ def run_isolated(token):
         print(f"🚀 Telegram Codex Bridge em execução!")
         print(f"Usuário: @{bot_info.username}")
         print(f"Nome: {bot_info.first_name}")
-        print("Envie /start ao bot no Telegram.")
+        print("Envie /iniciar ao bot no Telegram.")
         print("Pressione Ctrl+C para encerrar.")
         print("=" * 60 + "\n")
 
@@ -209,7 +209,7 @@ def main():
     if args.register_account:
         from core.desktop_profiles import register_local
         number = asyncio.run(register_local())
-        print(f"Conta {number} autorizada. Confirme a seleção com /accounts no Telegram.")
+        print(f"Conta {number} autorizada. Confirme a seleção com /contas no Telegram.")
         return
     if args.pair is not None:
         value = args.pair or input("Digite o número que o bot mostrou com /id no seu chat privado: ").strip()
@@ -220,7 +220,7 @@ def main():
         else:
             from core.desktop_profiles import pair_desktop
             asyncio.run(pair_desktop(int(value)))
-        print("Pareamento confirmado localmente. Envie /start no chat privado.")
+        print("Pareamento confirmado localmente. Envie /iniciar no chat privado.")
         return
     if args.isolated and (args.allow_input or args.project):
         parser.error("O filtro de projeto e a entrada confirmada são exclusivos do modo Desktop.")

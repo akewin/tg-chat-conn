@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from core.command_names import command_ref
 from core.codex_app_server import CodexAppServerClient
 
 LOGIN_TTL = 600
@@ -134,7 +135,7 @@ class CodexLoginSession:
     def _finish(self, callback_text=None):
         if not self.is_pending:
             self.close()
-            raise ValueError("Este login expirou ou foi encerrado. Gere um link novo com /login.")
+            raise ValueError(f"Este login expirou ou foi encerrado. Gere um link novo com {command_ref('login')}.")
         if callback_text and not self._completed.is_set():
             text = callback_text.strip()
             if text.startswith("ac_"):
@@ -148,10 +149,10 @@ class CodexLoginSession:
                 query = urllib.parse.parse_qs(parsed.query)
             state = query.get("state", [""])[0]
             if not state or not hmac.compare_digest(state, self.state):
-                raise ValueError("Essa autorização pertence a outro login. Abra o link mais recente de /login.")
+                raise ValueError(f"Essa autorização pertence a outro login. Abra o link mais recente de {command_ref('login')}.")
             if query.get("error"):
                 self.close()
-                raise ValueError("A autorização foi recusada. Use /login para tentar novamente.")
+                raise ValueError(f"A autorização foi recusada. Use {command_ref('login')} para tentar novamente.")
             code = query.get("code", [None])[0]
             if not code:
                 raise ValueError("A URL não contém o código de autorização. Copie a URL completa após autorizar.")
@@ -164,9 +165,9 @@ class CodexLoginSession:
                         pass
                 except urllib.error.HTTPError as exc:
                     if exc.code not in (301, 302, 303, 307, 308):
-                        raise RuntimeError("O Codex recusou o retorno de autorização. Gere um link novo com /login.") from None
+                        raise RuntimeError(f"O Codex recusou o retorno de autorização. Gere um link novo com {command_ref('login')}.") from None
                 if not self._completed.wait(timeout=30):
-                    raise RuntimeError("O Codex não confirmou a autorização a tempo. Gere um link novo com /login.")
+                    raise RuntimeError(f"O Codex não confirmou a autorização a tempo. Gere um link novo com {command_ref('login')}.")
             except Exception:
                 self.close()
                 raise
@@ -174,10 +175,10 @@ class CodexLoginSession:
             raise ValueError("Ainda não recebi a autorização. Conclua no navegador e cole aqui a URL de retorno.")
         try:
             if not self._result or self._result.get("success") is not True:
-                raise RuntimeError("O Codex não concluiu o login. Gere um link novo com /login.")
+                raise RuntimeError(f"O Codex não concluiu o login. Gere um link novo com {command_ref('login')}.")
             auth_path = Path(self._directory.name) / "auth.json"
             if not auth_path.is_file():
-                raise RuntimeError("O Codex confirmou o login, mas não salvou as credenciais. Tente /login novamente.")
+                raise RuntimeError(f"O Codex confirmou o login, mas não salvou as credenciais. Tente {command_ref('login')} novamente.")
             return json.loads(auth_path.read_text(encoding="utf-8"))
         finally:
             self.close()

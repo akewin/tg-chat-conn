@@ -2,6 +2,7 @@
 import secrets
 import time
 
+from core.command_names import command_ref
 from bot.desktop_ui import HOME, quick_keys
 from core.desktop_rpc import DesktopError
 from core.prompt_usage import choice, configure, options, pin_detail, title
@@ -14,13 +15,13 @@ async def selector(context, owner, topic=None, action=(), update=None):
     view = topic.view if topic else context.user_data.get("link")
     route = getattr(service, "route", None)
     if not view or not route:
-        raise DesktopError("Escolha uma conta e abra a conversa antes de usar /model.")
+        raise DesktopError(f"Escolha uma conta e abra a conversa antes de usar {command_ref('model')}.")
     if not topic:
         context.user_data.pop("target", None)
     if action:
         expected, page, pair, mode = action
         if expected != view or expected.preference != view.preference:
-            raise DesktopError("Conversa alterada. Use /model.")
+            raise DesktopError(f"Conversa alterada. Use {command_ref('model')}.")
     else:
         page, pair, mode = 0, None, None
     pairs = await options(service, owner, view)
@@ -30,9 +31,9 @@ async def selector(context, owner, topic=None, action=(), update=None):
         raise DesktopError("Conversa alterada.")
     before = choice(service, owner, view, route.scope)
     if action and before != expected.preference:
-        raise DesktopError("Seleção alterada. Use /model novamente.")
+        raise DesktopError(f"Seleção alterada. Use {command_ref('model')} novamente.")
     if pair and pair not in pairs:
-        raise DesktopError("Opção indisponível. Consulte /model.")
+        raise DesktopError(f"Opção indisponível. Consulte {command_ref('model')}.")
     if mode:
         configure(service, owner, view, route.scope, pair, mode, before)
         if topic:
@@ -41,7 +42,7 @@ async def selector(context, owner, topic=None, action=(), update=None):
             return await topic.post("✅ Modelo atualizado · " + title(topic.view.preference or topic.view.model_pair))
         current, name, _, _ = await service.history(owner, view.thread_id, previous=view, structured=True)
         context.user_data.update(link=current, active_name=name)
-        if current.method == "turn/start" and not service.outbox.busy():
+        if current.method == "turn/start" and not service.outbox.pending(current.thread_id):
             context.user_data["target"] = (current, name, time.monotonic())
         await refresh_pin(context, owner)
         return await panel(update, context, "✅ Modelo atualizado\n\n" +

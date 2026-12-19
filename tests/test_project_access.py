@@ -76,12 +76,15 @@ class ProjectAccess(unittest.IsolatedAsyncioTestCase):
         bot.send_message.return_value.message_id = 543
         ctx = NS(bot=bot, bot_data={})
         run = self.run_for(2, reviewer(ctx,"Title"))
+        progress = NS(waiting="")
+        run.rpc.meter = NS(client=run.client_id, progress=progress)
         pending = asyncio.create_task(run(self.edit))
         await asyncio.sleep(0)
         if pending.done():
             await pending
         self.assertTrue(bot.send_message.await_args.kwargs["protect_content"])
         self.assertIn("− first\n+ edited", bot.send_message.await_args.kwargs["text"])
+        self.assertEqual(progress.waiting, "Aguardando aprovação no privado")
         key = next(iter(ctx.bot_data["project_reviews"]))
         query = NS(message=NS(message_id=543,from_user=NS(id=88)), data=f"review:{key}:yes",answer=AsyncMock())
         update = NS(callback_query=query, effective_user=NS(id=7), effective_chat=NS(type="private", id=42))
@@ -101,6 +104,7 @@ class ProjectAccess(unittest.IsolatedAsyncioTestCase):
         await decide(update,ctx)
         self.assertIn("expirado",query.answer.await_args.args[0])
         await pending
+        self.assertEqual(progress.waiting, "")
         self.assertEqual(self.path.read_bytes(), b"edited\r\nsecond\r\n")
         self.assertEqual(security.policy.audit.history()[0][1], "tool_write")
 

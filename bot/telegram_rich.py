@@ -1,6 +1,9 @@
 """Rich Messages do Telegram. Só o bot gera tags, atributos e botões."""
 from dataclasses import dataclass
 from html import escape
+import re
+
+from core.command_names import COMMAND
 
 from telegram import Bot, Message, MessageEntity
 from telegram.error import BadRequest, EndPointNotFound
@@ -196,7 +199,20 @@ def _limit_fields(text, *, spaced=False):
             continue
         if html and spaced:
             html.append("<br>")
-        if (len(lines) >= 3 and lines[0].startswith(("⏳ 5h · ", "📆 Semanal · "))
+        if (len(lines) == 4 and lines[0].startswith("Saldo médio · ")
+                and all(" · 5h " in line and " · semanal " in line for line in lines[1:])):
+            html.append("<br><b>" + literal(lines[0]) + "</b><table bordered striped>"
+                        "<tr><th>Limite</th><th>5h</th><th>Semanal</th></tr>")
+            for line in lines[1:]:
+                label, _, values = line.partition(" · 5h ")
+                five, _, week = values.partition(" · semanal ")
+                if label == "Usável agora":
+                    html.append(f"<tr><th>{literal(label)}</th><td><b>{literal(five)}</b></td>"
+                                f"<td><b>{literal(week)}</b></td></tr>")
+                else:
+                    html.append(f"<tr><td>{literal(label)}</td><td>{literal(five)}</td><td>{literal(week)}</td></tr>")
+            html.append("</table><br>")
+        elif (len(lines) >= 3 and lines[0].startswith(("⏳ 5h · ", "📆 Semanal · "))
                 and lines[1].startswith(("█", "░"))):
             name, amount = lines[0].split(" · ", 1)
             balance = amount.removesuffix(" disponível")
@@ -224,7 +240,7 @@ def _limit_section(rest):
     lines = rest.splitlines()
     start = next((i for i, line in enumerate(lines)
                   if line in ("🎯 Meta de consumo semanal", "🎯 Sem tempo útil até o prazo")), None)
-    spaced = any(line.startswith(("█", "░", "📊 Capacidade geral")) for line in lines)
+    spaced = any(line.startswith(("█", "░", "📊 Capacidade geral", "📨 ")) for line in lines)
     if start is None:
         return _limit_fields(rest, spaced=spaced)
     end = next((i for i in range(start+1, len(lines))
@@ -244,7 +260,42 @@ def limits_html(text):
     return "<hr/>".join(html)
 
 
+class _CommandPanel(str):
+    """HTML de instruções que permite a detecção nativa do Telegram."""
+
+
+def command_matches(text, body=None):
+    """Somente instruções fora da conversa e da prévia. Índices em caracteres Python."""
+    start = text.rfind(body.text) if body and body.text else -1
+    preview = text.find("📝 Prévia da resposta\n")
+    for match in COMMAND.finditer(text):
+        pos = match.start()
+        if (start >= 0 and start <= pos < start + len(body.text)) or (preview >= 0 and pos >= preview):
+            continue
+        line = text[text.rfind("\n", 0, pos) + 1:pos]
+        if line.startswith(("📁 ", "📧 ", "📨 Enviar à ")):
+            continue
+        if line.startswith(("💬 ", "👤 ", "🗂 ")) and not text.startswith(("❔ Como continuar", "❔ Using Telecode")):
+            continue
+        yield match
+
+
 def content(text, body=None, *, limits=False):
+    commands = sum(1 for _ in command_matches(text, body))
+    if body:
+        commands += sum(kind == MessageEntity.BOT_COMMAND for kind, _, _ in body.spans)
+    if commands:
+        # A detecção vale para o documento inteiro. Para conversa original,
+        # prévia ou links privados, use só as entidades explícitas.
+        mixed = body and (body.text != text or not body.html)
+        if (mixed or "📝 Prévia da resposta\n" in text or re.search(r"@|://|[^\W\d_]\.[^\W\d_]|(?<!\w)[#$]\w|\d{7,}", text)
+                or commands != len(re.findall(r"(?<!\w)/[a-zA-Z_]\w*", text))):
+            return ""
+        return _CommandPanel(_content(text, body, limits=limits))
+    return _content(text, body, limits=limits)
+
+
+def _content(text, body=None, *, limits=False):
     if body:
         before, _, after = text.rpartition(body.text) if body.text else (text, "", "")
         if not body.html and not before.strip():
@@ -273,7 +324,7 @@ def content(text, body=None, *, limits=False):
 
 
 def payload(html):
-    return {"html": html, "skip_entity_detection": True}
+    return {"html": str(html), "skip_entity_detection": not isinstance(html, _CommandPanel)}
 
 
 async def send_rich(bot, html, **options):
@@ -283,14 +334,18 @@ async def send_rich(bot, html, **options):
         return await bot.do_api_request("send_rich_message", {**options, "rich_message": payload(html)},
                                         return_type=Message)
     except (BadRequest, EndPointNotFound) as error:
-        if isinstance(error, BadRequest) and not _format_error(error):
+        if isinstance(error, BadRequest) and not _format_error(error, html):
             raise
         return None
 
 
-def _format_error(error):
+def _format_error(error, html=""):
     # Sem reenvio por timeout, erro de destino, permissão, flood ou entrega incerta.
     reason = str(error).lower()
+    if "<tg-emoji " in html and any(word in reason for word in (
+            "custom emoji", "custom_emoji", "emoji_invalid", "premium_account_required",
+            "premium required", "document_invalid", "emoji not allowed")):
+        return True
     return any(word in reason for word in ("rich_message", "rich message", "rich text", "rich_text",
                                            "can't parse", "unsupported tag", "message is too long",
                                            "message_too_long", "message text is empty", "text must be non-empty"))
@@ -311,7 +366,7 @@ async def edit_rich_at(bot, chat_id, message_id, html, keyboard=None):
             text=None, chat_id=chat_id, message_id=message_id, reply_markup=keyboard,
             api_kwargs={"rich_message": payload(html)})
     except BadRequest as error:
-        if not _format_error(error):
+        if not _format_error(error, html):
             raise
         return None
 

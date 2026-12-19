@@ -17,6 +17,13 @@ class Receipt:
     thread_id: str
     state: str
 
+    @property
+    def accepted(self):
+        return self.state in {
+            "running", "clients", "writer", "proxy", "identity", "events", "cancelled", "session",
+            "client_path", "client_exit", "client_timeout", "client_inventory", "client_version", "client_io",
+        }
+
 
 class Outbox:
     def __init__(self, path=DATA_DIR / "desktop-queue.sqlite"):
@@ -42,6 +49,29 @@ class Outbox:
     def busy(self):
         with closing(self._db()) as db:
             return bool(db.execute("SELECT 1 FROM pending LIMIT 1").fetchone())
+
+    def matching(self, tids):
+        """Listar apenas recibos dos tópicos já autorizados, em uma única leitura."""
+        with closing(self._db()) as db:
+            rows = {key: (client, account, state) for key, client, account, state in
+                    db.execute("SELECT thread_tag,client_id,account_tag,state FROM pending")}
+        for tid in tids:
+            row = rows.get(self._key(tid))
+            if row:
+                yield Receipt(row[0], row[1], tid, row[2])
+
+    def busy_for(self, account_tag):
+        with closing(self._db()) as db:
+            return bool(db.execute("SELECT 1 FROM pending WHERE account_tag IN (?, '') LIMIT 1",
+                                   (account_tag,)).fetchone())
+
+    def finish_review(self, receipt):
+        with closing(self._db()) as db:
+            deleted = db.execute("""DELETE FROM pending WHERE thread_tag=? AND client_id=?
+                                    AND account_tag=? AND state=?""",
+                                 (self._key(receipt.thread_id), receipt.client_id, receipt.owner, receipt.state))
+            if deleted.rowcount != 1:
+                raise DesktopError("Recibo alterado. Confira /status.")
 
     def owned_by(self, account_tag):
         with closing(self._db()) as db:

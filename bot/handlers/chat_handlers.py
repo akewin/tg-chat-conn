@@ -13,6 +13,7 @@ from typing import Dict, Any, Optional, List, Set
 from telegram import Update, Bot, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from telegram.error import BadRequest
+from core.command_names import command_ref
 from config import Config, BASE_DIR
 from core.project_manager import ProjectManager
 from core.account_manager import AccountManager
@@ -683,14 +684,14 @@ async def queue_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         return
 
     if not context.args:
-        await update.message.reply_text("Uso: `/queue <pedido>`\nSerá executado após a tarefa atual.", parse_mode="Markdown")
+        await update.message.reply_text(f"Uso: {command_ref('queue')} `<pedido>`\nSerá executado após a tarefa atual.", parse_mode="Markdown")
         return
 
     prompt = " ".join(context.args)
     state = Config.load_state()
     thread_id = state.get("active_thread_id")
     if not thread_id:
-        await update.message.reply_text("Nenhuma conversa ativa. Use /new.")
+        await update.message.reply_text(f"Nenhuma conversa ativa. Use {command_ref('new')}.")
         return
 
     if thread_id not in active_streams:
@@ -713,7 +714,7 @@ async def steer_command(update: Update, context: ContextTypes.DEFAULT_TYPE, app_
         return
 
     if not context.args:
-        await update.message.reply_text("Uso: `/steer <instrução>`\nOrienta a tarefa em andamento.", parse_mode="Markdown")
+        await update.message.reply_text(f"Uso: {command_ref('steer')} `<instrução>`\nOrienta a tarefa em andamento.", parse_mode="Markdown")
         return
 
     instruction = " ".join(context.args)
@@ -781,7 +782,7 @@ async def execute_turn(
     if account_change_in_progress:
         from bot.handlers.composer import restore_inputs
         restore_inputs(thread_id, update.effective_user.id, inputs, prompt, image_path)
-        await bot.send_message(chat_id=chat_id, text="⏳ Ativando uma conta. Seu envio continua em /draft; tente novamente em instantes.")
+        await bot.send_message(chat_id=chat_id, text=f"⏳ Ativando uma conta. Seu envio continua em {command_ref('draft')}; tente novamente em instantes.")
         return
     start_time = time.time()
 
@@ -879,7 +880,7 @@ async def execute_turn(
     except Exception as e:
         logger.error(f"Erro ao iniciar turno: {e}")
         stream_state["result"] = {"status": "failed", "error": str(e)}
-        stream_state["text"] += f"\n\n❌ Erro: {e}\nO envio foi preservado em /draft para tentar novamente."
+        stream_state["text"] += f"\n\n❌ Erro: {e}\nO envio foi preservado em {command_ref('draft')} para tentar novamente."
     finally:
         stream_state["is_complete"] = True
         updater_task.cancel()
@@ -1133,7 +1134,7 @@ async def chat_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE
     if data == "thread:context":
         state = Config.load_state()
         tid = state.get("active_thread_id")
-        text = await _context_text(app_server_client, tid) if tid else "Nenhuma conversa ativa. Use /new para começar."
+        text = await _context_text(app_server_client, tid) if tid else f"Nenhuma conversa ativa. Use {command_ref('new')} para começar."
         await safe_edit_text(query, text, reply_markup=conversation_keyboard(), parse_mode=None)
         return
 
@@ -1237,7 +1238,7 @@ async def chat_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE
         if len(parts) == 4:
             selected_thread, new_model = parts[2], parts[3]
             if not (state.get("active_thread_id") or "").startswith(selected_thread):
-                await safe_edit_text(query, "A conversa ativa mudou. Use /model novamente para escolher o modelo da conversa correta.", parse_mode=None)
+                await safe_edit_text(query, f"A conversa ativa mudou. Use {command_ref('model')} novamente para escolher o modelo da conversa correta.", parse_mode=None)
                 return
         else:
             new_model = parts[2]

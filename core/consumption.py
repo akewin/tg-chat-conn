@@ -60,11 +60,9 @@ def record(gate, owner, scope, tag, now, root=None):
         if row and not hmac.compare_digest(row[1], proof(row[0])):
             raise DesktopError("A assinatura da previsão não confere.")
         state = json.loads(row[0]) if row else {}
-        plan = state.get("plan")
-        if plan and plan[0] == "fixed" and min(plan[1], state.get("end") or plan[1]) <= now:
-            state.pop("plan")
         if state.get("end") and state["end"] <= now:
-            for key in ("end", "points", "notified"):
+            _finish_cycle(state)
+            for key in ("end", "points"):
                 state.pop(key, None)
         cutoff = now - 14 * 86400
         if "history" in state:
@@ -75,6 +73,8 @@ def record(gate, owner, scope, tag, now, root=None):
             state["turns"] = {k: v for k, v in state["turns"].items() if v >= cutoff}
         from core.reset_history import prune
         prune(state, now)
+        if "cycle_log" in state:
+            state["cycle_log"] = [e for e in state["cycle_log"] if e["at"] >= now - 90 * 86400]
         yield state
         verify_scope(gate, owner, scope)
         payload = json.dumps(state, separators=(",", ":"), allow_nan=False)
@@ -85,6 +85,29 @@ def record(gate, owner, scope, tag, now, root=None):
             db.execute("INSERT OR REPLACE INTO pace VALUES (?,?,?)", (tag, payload, proof(payload)))
 
 
+def _finish_cycle(state):
+    if (state.get("plan") or [None])[0] == "fixed":
+        state.pop("plan")
+    state.pop("notified", None)
+    state.pop("notified_overdue", None)
+
+
+def _recoverable_target(state, now):
+    """Versões antigas apagavam a meta ao vencer. Só recuperar por escolha explícita."""
+    end = state.get("end")
+    sample = state.get("sample")
+    if not end or state.get("plan") or (sample and sample[2] == 0):
+        return None
+    samples = {t: target for t, _, target in state.get("goals", [])}
+    for stamp, balance, reset, *_ in reversed(state.get("history", [])):
+        if abs(reset - end) > 300 or not balance:
+            break
+        target = samples.get(stamp)
+        if target and target < reset:
+            return target if stamp < target <= now and target % 60 == 0 else None
+    return None
+
+
 def current(gate, owner, scope, tag):
     with record(gate, owner, scope, tag, time.time()) as state:
         return state.get("plan")
@@ -93,12 +116,19 @@ def current(gate, owner, scope, tag):
 def configure(gate, owner, scope, row, expected, mode, value):
     from core.usage_profiles import list_accounts
     now = time.time()
-    plan = parse(mode, value, now)
     if row not in list_accounts(gate, owner, scope):
         raise DesktopError("A conta mudou. Abra o painel novamente.")
     with record(gate, owner, scope, row.tag, now) as state:
         if state.get("plan") != expected:
             raise DesktopError("O prazo mudou. Atualize o painel.")
+        recover = _recoverable_target(state, now) if mode == "fixed" else None
+        if recover and value.strip() == describe(["fixed", recover]):
+            plan = ["fixed", recover]
+        else:
+            plan = parse(mode, value, now)
+        if plan != expected:
+            state.pop("notified", None)
+            state.pop("notified_overdue", None)
         if plan:
             state["plan"] = plan
         else:
@@ -148,8 +178,14 @@ def estimate(state, week, end, now, short=None):
     state["history"] = history
     if state.get("end") and abs(end - state["end"]) > 300:
         points = []
-        if (state.get("plan") or [None])[0] == "fixed":
+        _finish_cycle(state)
+    plan = state.get("plan")
+    if plan and plan[0] == "fixed":
+        # Sem leitura na configuração, a primeira janela pode já pertencer a outra semana.
+        prior_cycle = not state.get("end") and plan[1] <= end - 7 * 86400
+        if week == 0 or prior_cycle:
             state.pop("plan")
+            state.pop("notified_overdue", None)
     if points and week > points[-1][1]:
         points = []
     points = [p for p in points if now - p[0] <= 48 * 3600]
@@ -227,8 +263,10 @@ def risk_notice(gate, owner, scope, tag, status, *, sent=False):
             return False
         plan = state.get("plan")
         target = effective_target(plan, end)
-        if target != status.target or abs(state.get("notified", 0) - target) < 60:
+        marker = "notified_overdue" if status.overdue else "notified"
+        if (target != status.target or status.overdue != (target <= now)
+                or abs(state.get(marker, 0) - target) < 60):
             return False
         if sent:
-            state["notified"] = target
+            state[marker] = target
         return True

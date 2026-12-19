@@ -27,6 +27,7 @@ class Audit(unittest.IsolatedAsyncioTestCase):
         from types import SimpleNamespace as NS
         from unittest.mock import MagicMock
         forum = MagicMock()
+        forum.desktop.isolated_topics = False
         forum.desktop.routes.return_value = [NS(granted=True, tag="different", kind="personal")]
         row = dict(saved=dict(thread_id="t", account="proof"), recovery=dict(turn="x"))
         with patch("bot.history_audit.connect"), patch("bot.history_audit.profile",
@@ -49,9 +50,11 @@ class Audit(unittest.IsolatedAsyncioTestCase):
         forum, service, rpc = MagicMock(), MagicMock(), MagicMock()
         route = NS(granted=True, tag="tag", kind="personal")
         forum.desktop.routes.return_value = [route]
+        forum.desktop.isolated_topics = True
+        service._channel.return_value.__aenter__.return_value = rpc
         service.route = route
         service._connection.return_value.__aenter__.return_value = (rpc, None)
-        account = NS(active="tag", workspace_type="personal", number=1, stamp=("tag", "session"))
+        account = NS(active="tag", workspace_type="personal", number=1, session="session", stamp=("tag", "session"))
         saved = dict(thread_id="original", account="proof")
         marker = dict(turn=digest("a"), fork="fork")
         row = dict(saved=saved, recovery=marker)
@@ -60,9 +63,10 @@ class Audit(unittest.IsolatedAsyncioTestCase):
         mock("profile", return_value=account)
         mock("account_proof", return_value="proof")
         mock("isolated", return_value=service)
-        mock("verify_identity")
+        service.session = "session"
+        identity = mock("verify_identity", return_value=NS(session="session"))
         mock("snapshot", return_value=saved)
-        mock("connect")
+        proxy = mock("connect")
         mock("Desktop").return_value.connector.return_value.__aenter__.return_value = rpc
         mock("head", return_value=({}, NS(turn_id="a"), marker))
         stamp = mock("history_stamp", return_value=("file", 1))
@@ -73,6 +77,8 @@ class Audit(unittest.IsolatedAsyncioTestCase):
                                    itemsView="full", items=[])], nextCursor=None if older else "p")
         rpc.call = AsyncMock(side_effect=page)
         first = await inspect_page(forum, 42, row)
+        proxy.assert_not_called()
+        service._channel.assert_called_once_with(route)
         row["audit"] = first
         last = await inspect_page(forum, 42, json.loads(json.dumps(row)))
         self.assertTrue(last["done"])
@@ -80,6 +86,10 @@ class Audit(unittest.IsolatedAsyncioTestCase):
         stamp.return_value = ("file", 2)
         self.assertFalse((await inspect_page(forum, 42, row))["done"])
         self.assertNotIn("cursor", rpc.call.call_args.args[1])
+        identity.return_value = NS(session="different")
+        with self.assertRaises(DesktopError):
+            await inspect_page(forum, 42, row)
+        identity.return_value = NS(session="session")
         stamp.side_effect = [1, 1, 2]
         with self.assertRaises(DesktopError):
             await inspect_page(forum, 42, row)

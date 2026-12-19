@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="title desc">
+  <title id="title">Telecode AI</title>
+  <desc id="desc">Um computador e um celular conectados pela mesma conversa do Codex.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".35">
+      <stop stop-color="#09182f"/><stop offset=".56" stop-color="#112e4b"/><stop offset="1" stop-color="#0c4853"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".8" y2="1">
+      <stop stop-color="#c0f5ff"/><stop offset=".52" stop-color="#62adcd"/><stop offset="1" stop-color="#2e6a98"/>
+    </linearGradient>
+    <linearGradient id="screen" x2=".8" y2="1">
+      <stop stop-color="#184564"/><stop offset="1" stop-color="#0b213b"/>
+    </linearGradient>
+    <pattern id="dots" width="23" height="23" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#94e0e4" opacity=".22"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="300" rx="26" fill="url(#bg)"/>
+  <rect x="626" y="13" width="557" height="275" rx="25" fill="url(#dots)"/>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <text x="64" y="65" fill="#75f2d8" font-size="18" font-weight="bold" letter-spacing="3.6">WINDOWS  /  TELEGRAM</text>
+    <text x="59" y="153" font-size="84" font-weight="bold" fill="#f6fbff" letter-spacing="-3">Telecode <tspan fill="#68efda">AI</tspan></text>
+    <text x="63" y="210" font-size="30" fill="#d3e8f8">Comece no Codex.</text>
+    <text x="63" y="249" font-size="30" fill="#d3e8f8">Continue pelo Telegram.</text>
+  </g>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M696 251h420" stroke="#75e4e8" opacity=".32" stroke-width="2"/>
+    <path fill="url(#rim)" d="M791 199h70l7 42h23q10 0 10 9H752q0-9 10-9h23Z"/>
+    <rect x="678" y="52" width="298" height="163" rx="15" fill="#081e34" stroke="url(#rim)" stroke-width="5"/>
+    <path d="M679 84h296" stroke="#285370" stroke-width="2"/>
+    <circle cx="699" cy="69" r="4" fill="#ff898a"/><circle cx="715" cy="69" r="4" fill="#fada78"/><circle cx="731" cy="69" r="4" fill="#56ebc3"/>
+    <path d="m712 110 12 11-12 11m23 0h18" fill="none" stroke="#57f3d7" stroke-width="6"/>
+    <path d="M715 156h51m16 0h47m-114 21h28" stroke="#7bd4f4" stroke-width="7"/>
+    <path d="M759 177h68m18-21h32" stroke="#44698e" stroke-width="7"/>
+    <rect x="1015" y="39" width="115" height="210" rx="22" stroke="url(#rim)" stroke-width="5" fill="#091b30"/>
+    <rect x="1022" y="46" width="101" height="196" rx="17" fill="url(#screen)"/>
+    <path d="M1057 56h31m-29 177h27" stroke="#8eaec4" stroke-width="4"/>
+    <path d="M1035 80h68v29h-59l-9 7Z" fill="#e3f6ff"/>
+    <path d="M1045 91h45m-45 8h24" stroke="#4483a8" stroke-width="3"/>
+    <path d="M1048 130h63v32l-9-7h-54Z" fill="#5becd7"/>
+    <path d="M1058 140h41m-41 7h30" stroke="#136475" stroke-width="3"/>
+    <circle cx="1073" cy="195" r="22" fill="#1c9ee0"/>
+    <path d="m1058 194 29-12-6 25-10-8 9-10-13 8Z" fill="white"/>
+    <path d="M907 155q32 38 60 30t61-45" stroke="#86ffe5" stroke-dasharray="3 9" stroke-width="4" fill="none"/>
+    <path d="m1014 143 14-5-1 15" stroke="#86ffe5" stroke-width="4" fill="none"/>
+    <rect x="857" y="93" width="83" height="56" rx="23" fill="#ecfcff"/>
+    <path d="m869 136-2 24 25-16" fill="#ecfcff"/>
+    <rect x="869" y="104" width="59" height="32" rx="16" fill="#0f2942"/>
+    <path d="m886 113 8 7-8 7m14 0h11m-9-36 5-11" stroke="#32e5c4" stroke-width="5" fill="none"/>
+    <circle cx="908" cy="78" r="6" fill="#47edd0"/>
+  </g>
+</svg>

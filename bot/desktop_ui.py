@@ -7,7 +7,7 @@ from itertools import chain
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, MessageEntity
 from telegram.error import BadRequest
 
-from bot.telegram_rich import Block, content, edit_rich, inline, reply_rich, rich_body, send_rich
+from bot.telegram_rich import Block, command_matches, content, edit_rich, inline, reply_rich, rich_body, send_rich
 from core.desktop import check_visible
 from core.telegram_settings import copy_allowed
 
@@ -21,12 +21,13 @@ PRIVACY = ("🔐 Permissões", ("privacy",))
 # Navegação e preferências visuais, sem ações de conta ou envio. O bot consulta os
 # dados atuais ao abrir a tela, inclusive depois de um reinício.
 NAV = {
+    "cycles": ("cycles",),
     "accounts_alpha": ("order", "accounts", False), "accounts_rank": ("order", "accounts", True),
     "usage_compact": ("usage", False), "usage_detail": ("usage", True),
     "usage_alpha": ("order", "usage", False), "usage_rank": ("order", "usage", True),
     "topics": ("topics",), "home": ("home",), "chats": ("list", None), "accounts": ("accounts",),
     "changes": ("changes",), "charts": ("charts",), "usage": ("usage",), "help": ("help",), "current": ("current",),
-    "aliases": ("aliases",), "status": ("active_status",), "privacy": ("privacy",),
+    "aliases": ("aliases",), "status": ("active_status",), "privacy": ("privacy",), "language": ("language",),
 }
 
 
@@ -265,6 +266,12 @@ def styled(text, *, body=None):
         offset += _units(raw)
     if body is not None:
         entities.extend(MessageEntity(kind, offset + start, end - start) for kind, start, end in body.spans)
+    commands = [MessageEntity(MessageEntity.BOT_COMMAND, _units(text[:m.start()]), _units(m[0]))
+                for m in command_matches(text, body)]
+    if commands:
+        # Priorizar os atalhos ao atingir o limite de entidades da mensagem.
+        entities = (commands + entities)[:100]
+        entities.sort(key=lambda entity: (entity.offset, -entity.length))
     return dict(entities=entities[:100], parse_mode=None, disable_web_page_preview=True)
 
 

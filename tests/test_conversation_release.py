@@ -189,7 +189,11 @@ class Release(unittest.IsolatedAsyncioTestCase):
         self.assertIn(UNKNOWN, await self.press("🔓 Liberar conversa do PC"))
 
     async def test_busy_outbox_and_changed_session(self):
-        receipt = self.service.outbox.reserve("other", "tag")
+        other = self.service.outbox.reserve("other", "tag")
+        await check_release(self.service, 42, self.view)
+        self.assertEqual(self.service.outbox.pending("other"), other)
+        self.service.outbox.finish(other)
+        receipt = self.service.outbox.reserve(self.tid, "tag")
         with self.assertRaisesRegex(DesktopError, "status"):
             await check_release(self.service, 42, self.view)
         self.service.outbox.finish(receipt)
@@ -346,6 +350,36 @@ class Release(unittest.IsolatedAsyncioTestCase):
             db.execute("INSERT INTO thread_spawn_edges VALUES (?,'child')", (self.tid,))
         self.assertIn("vínculo", await self.press("Já arquivei · confirmar restauração"))
         self.restore.assert_not_awaited()
+
+    async def test_locked_receipt_checks_holder_origin_and_persistent_activity(self):
+        from core.conversation_release import check_idle_receipt
+        with closing(sqlite3.connect(self.index.parent / "queue_1.sqlite")) as db:
+            db.execute("CREATE TABLE queued_items (thread_id)")
+        with closing(sqlite3.connect(self.index.parent / "goals_1.sqlite")) as db:
+            db.execute("CREATE TABLE thread_goals (thread_id)")
+            db.execute("CREATE TABLE thread_goal_continuation_deferrals (thread_id)")
+        with patch("core.lock_diagnostics.holder", return_value=None) as holder:
+            with self.assertRaises(DesktopError):
+                check_idle_receipt(self.tid, self.path)
+            holder.return_value = "Codex Desktop"
+            check_idle_receipt(self.tid, self.path)
+            with closing(sqlite3.connect(self.index, isolation_level=None)) as db:
+                db.execute("UPDATE threads SET daybreak_enabled=1")
+                with self.assertRaises(DesktopError):
+                    check_idle_receipt(self.tid, self.path)
+                db.execute("UPDATE threads SET daybreak_enabled=NULL")
+                check_idle_receipt(self.tid, self.path)
+            with self.assertRaises(DesktopError):
+                check_idle_receipt(self.tid, self.index)
+            for filename, table in (("queue_1.sqlite", "queued_items"),
+                                    ("goals_1.sqlite", "thread_goals"),
+                                    ("goals_1.sqlite", "thread_goal_continuation_deferrals")):
+                with closing(sqlite3.connect(self.index.parent / filename, isolation_level=None)) as db:
+                    db.execute(f"INSERT INTO {table} VALUES (?)", (self.tid,))
+                    with self.assertRaises(DesktopError):
+                        check_idle_receipt(self.tid, self.path)
+                    db.execute(f"DELETE FROM {table}")
+        self.assertEqual(self.path.read_bytes(), b"historico original")
 
     async def test_restore_stops_for_new_queue_record(self):
         await self.assist()

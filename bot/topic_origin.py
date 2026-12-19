@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
+from core.command_names import command_ref, instructions
 from bot.desktop_ui import send_panel
 from bot.forum import STALE, title_forum, title_hash
 from bot.selection import snapshot
@@ -31,7 +32,7 @@ async def incoming(forum, owner, topic, raw_name):
         return
     default = group.get("sync_account")
     if mode == "auto" and not default:
-        raise DesktopError("Escolha a conta padrão do grupo em /topicos.")
+        raise DesktopError(f"Escolha a conta padrão do grupo em {command_ref('topics')}.")
     service = await isolated(forum, owner, default)
     proof = snapshot(service, owner, forum.scope, None)
     header = f"🗂 {forum.group_name}\n📁 {service.project.name}\n💬 {title}\n👤 {service.route.title}"
@@ -49,7 +50,7 @@ async def incoming(forum, owner, topic, raw_name):
                  for op, label in (("yes", "➕ Criar conversa"), ("no", "Ignorar"))]]
     warning = "⚠️ Há conversas com título semelhante.\n\n" if conflict else ""
     text = (f"📲 Novo tópico\n\n{header}\n\n{warning}Criar uma conversa vazia no Codex?\n\n"
-            "Para usar uma existente, envie /vincular no tópico. Nenhuma mensagem será enviada ao modelo.")
+            f"Para usar uma existente, envie {command_ref('link')} no tópico. Nenhuma mensagem será enviada ao modelo.")
     await send_panel(forum.bot, text, chat_id=owner, reply_markup=InlineKeyboardMarkup(keyboard),
                      protect_content=not copy_allowed(forum.gate, owner))
 
@@ -63,11 +64,11 @@ async def respond(root, owner, data):
                 continue
             _, until, key, title, proof, mode = forum.offers.pop(topic)
             if until <= time.monotonic() or op not in ("yes", "no"):
-                raise DesktopError(STALE)
+                raise DesktopError(instructions(STALE))
             if op == "no":
-                return "Criação cancelada. Você pode usar /vincular neste tópico."
+                return f"Criação cancelada. Você pode usar {command_ref('link')} neste tópico."
             return await create(forum, owner, key, topic, title, proof, mode)
-    raise DesktopError("Pedido encerrado. Use /vincular para associar uma conversa existente.")
+    raise DesktopError(f"Pedido encerrado. Use {command_ref('link')} para associar uma conversa existente.")
 
 
 async def create(forum, owner, key, topic, title, proof, mode):
@@ -83,7 +84,7 @@ async def create(forum, owner, key, topic, title, proof, mode):
                 or current.get("origins", {}).get(number) != dict(digest=digest)
                 or number in current["topics"] or service.outbox.busy() or service.running
                 or not preferences(forum.gate, owner, forum.scope).get("auto_restore", True)):
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         reserve(None)
 
     def reserve(tid):
@@ -91,7 +92,7 @@ async def create(forum, owner, key, topic, title, proof, mode):
         records = dict(current["origins"])
         if tid and (records[number] != dict(digest=digest, attempt=True, tid=None)
                     or any(row["saved"]["thread_id"] == tid for row in current["topics"].values())):
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         records[number] = dict(digest=digest, attempt=True, tid=tid)
         forum.save(owner, dict(current, origins=records))
 
@@ -100,10 +101,10 @@ async def create(forum, owner, key, topic, title, proof, mode):
         view, name, _, _ = await service.history(owner, tid, structured=True)
         if (name != title or view.thread_id != tid or view.session != tid or view.turn_id
                 or snapshot(service, owner, forum.scope, None) != proof):
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         context = SimpleNamespace(user_data=dict(link=view, selected=tid))
         saved = forum.selection(owner, context, service)
         return await forum.link(owner, context, key, topic, saved, title, None, service=service)
     except Exception:
-        raise DesktopError("Criação não confirmada. Confira o Codex antes de usar /vincular. "
+        raise DesktopError(f"Criação não confirmada. Confira o Codex antes de usar {command_ref('link')}. "
                            "O bot não repetirá a criação automaticamente.") from None

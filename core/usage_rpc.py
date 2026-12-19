@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from core.command_names import command_ref
 from core.desktop_rpc import DesktopError
 from core.login_clipboard import COPY_SECONDS, clear_login, copy_login
 
@@ -56,9 +57,8 @@ def clean_environment():
 
 
 def process_options(home, *, native=False):
-    exe = Path.home() / ".codex/packages/app-server-daemon/current/bin/codex.exe"
-    if not exe.is_file():
-        raise DesktopError("O servidor do Codex não está instalado no PC.")
+    from core.desktop_rpc import windows_server
+    exe = windows_server()
     env = clean_environment()
     env.update(CODEX_HOME=str(home), CODEX_SQLITE_HOME=str(home))
     command = [
@@ -124,7 +124,7 @@ def open_login(url, destination="edge"):
     if destination.startswith("private_"):
         destination = destination.removeprefix("private_")
         if default_browser() != destination:
-            raise DesktopError("O navegador padrão mudou. Abra /accounts novamente.")
+            raise DesktopError(f"O navegador padrão mudou. Abra {command_ref('accounts')} novamente.")
     normal = destination.startswith("normal_")
     destination = destination.removeprefix("normal_")
     if destination not in _BROWSERS:
@@ -134,7 +134,7 @@ def open_login(url, destination="edge"):
         flags = ("-new-window" if destination == "firefox" else "--new-window",)
     browser = _browser(relative)
     if not browser:
-        raise DesktopError("Navegador indisponível. Escolha outro em /accounts.")
+        raise DesktopError(f"Navegador indisponível. Escolha outro em {command_ref('accounts')}.")
     subprocess.Popen([str(browser), *flags, url], env=clean_environment(),
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, close_fds=True)
@@ -183,6 +183,7 @@ class UsageRPC:
         if not info.get("codexHome") or Path(info["codexHome"]).resolve() != home:
             raise DesktopError("O Codex não confirmou o perfil exclusivo de limites.")
         await self._send({"method": "initialized"})
+        return info
 
     async def call(self, method, params):
         details = method == "account/rateLimits/read" and params == {"excludeResetCreditDetails": False}
@@ -236,8 +237,32 @@ async def profile_connection(profile_id, *, enroll=False):
 
 
 @asynccontextmanager
-async def run_profile(home, client_type, *, conversation=False, native=False, project_channel=None):
-    command, env = process_options(home, native=True) if native else process_options(home)
+async def run_profile(home, client_type, *, conversation=False, native=False, project_channel=None, protected_sources=False, cycle=False, managed=False):
+    command, env = await asyncio.to_thread(process_options, home, **({"native": True} if native else {}))
+    cli = None
+    if managed:
+        from core.conversation_lock import _validated_build
+        from core.cycle_rpc import restrict_tools
+        from core.managed_cli import VERSION
+        if native or not conversation or project_channel or cycle:
+            raise DesktopError("Executor incompatível com o modo escolhido.")
+        version = await asyncio.to_thread(_validated_build, command[0])
+        if not version:
+            raise DesktopError("Versão do Codex não validada para envio.")
+        if version == VERSION:
+            cli = command[0]
+            restrict_tools(command)
+    if cycle:
+        from core.conversation_lock import _validated_build
+        from core.cycle_rpc import CycleRPC, restrict
+        if (client_type is not CycleRPC or native or conversation or project_channel
+                or home != profile_path(home.name) or not _validated_build(command[0])):
+            raise DesktopError("Executor de ciclos incompatível.")
+        restrict(command)
+    if protected_sources:
+        from core.conversation_lock import _validated_build
+        if native or not conversation or not _validated_build(command[0]):
+            raise DesktopError("Executor isolado incompatível.")
     if native:
         from core.conversation_lock import _validated_build
         if (not conversation or home != Path.home() / ".codex" or home.resolve() != home
@@ -267,6 +292,8 @@ async def run_profile(home, client_type, *, conversation=False, native=False, pr
         stderr=asyncio.subprocess.DEVNULL, limit=(16 if conversation else 4) * 1024 * 1024,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     client = client_type(process)
+    if cli:
+        client.cli_executable = cli
     try:
         async with asyncio.timeout(15):
             await client.start(home)

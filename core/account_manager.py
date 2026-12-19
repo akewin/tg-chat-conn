@@ -13,6 +13,7 @@ import ctypes
 from ctypes import wintypes
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Tuple
+from core.command_names import command_ref
 from config import Config, ACCOUNTS_FILE
 
 logger = logging.getLogger(__name__)
@@ -223,7 +224,7 @@ class AccountManager:
         """Conclui o login isolado e salva a conta autorizada."""
         session = self._login_session
         if not session:
-            raise ValueError("Nenhum login pendente. Gere um link novo com /login.")
+            raise ValueError(f"Nenhum login pendente. Gere um link novo com {command_ref('login')}.")
         try:
             auth_data = session.finish(input_text)
         finally:
@@ -232,7 +233,7 @@ class AccountManager:
         info = self._extract_account_info(auth_data)
         email = info.get("email")
         if not email or not self._has_credentials(auth_data):
-            raise RuntimeError("O Codex não retornou uma conta ChatGPT com credenciais válidas. Tente /login novamente.")
+            raise RuntimeError(f"O Codex não retornou uma conta ChatGPT com credenciais válidas. Tente {command_ref('login')} novamente.")
         vault = self._load_vault()
         previous = vault.setdefault("accounts", {}).get(email, {})
         vault["accounts"][email] = {
@@ -278,7 +279,7 @@ class AccountManager:
                 self._save_vault(vault)
             except Exception:
                 raise AccountActivationError(
-                    "A ativação falhou e não foi possível restaurar o login anterior. Use /login para recuperar o acesso.",
+                    f"A ativação falhou e não foi possível restaurar o login anterior. Use {command_ref('login')} para recuperar o acesso.",
                     previous_restored=False,
                 ) from error
             try:

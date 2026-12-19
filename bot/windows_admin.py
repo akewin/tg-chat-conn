@@ -6,6 +6,8 @@ import time
 from types import SimpleNamespace
 
 from telegram import Bot
+from core import cycles
+from core.command_names import command_ref
 from bot.account_lifecycle import archived_routes, change
 from bot.forum import Forum, inspect_group, title_forum, group_names
 from bot.topic_import import control, enqueue, plan as import_plan, progress
@@ -71,9 +73,16 @@ async def manage(req):
     # Identificadores opacos e descartáveis. Uma posição da lista nunca identifica a conta.
     plans = {a.tag: current_plan(gate, owner, scope, a.tag) for a in accounts}
     threshold = prefs.get("capacity_threshold", 0)
+    # Uma troca de emoji não invalida o painel. Conta, sessão, versão e permissões continuam na prova.
+    revision_group = group
+    transient = {"indicator", "applied_icon", "icon_uncertain"}
+    if group and any(transient.intersection(row) for row in topics.values()):
+        revision_group = dict(group, topics={num: {k: v for k, v in row.items() if k not in transient}
+                                             for num, row in topics.items()})
+    cycle_on, hours, eligible, chosen, manual, cycle_rev = cycles.settings(service, owner)
     revision = gate.usage_catalog_proof(owner, "windows:v1:" + scope,
-        [key, enabled, auto, restoring, selected, prefs.get("priority_threads", []), prefs["names"], read_catalog(gate, owner, scope),
-         [a.tag for a in accounts], group, list(local), plans, threshold, prefs.get("exclusive_chats", {})])
+        [key, enabled, auto, restoring, cycle_rev, selected, prefs.get("priority_threads", []), prefs["names"], read_catalog(gate, owner, scope),
+         [a.tag for a in accounts], revision_group, list(local), plans, threshold, prefs.get("exclusive_chats", {})])
     ids = {account_proof(service, owner, scope, r): r for r in routes}
     archived = {account_proof(service, owner, scope, r): r for r in archived_routes(service, owner)}
     deadline_ids = {gate.usage_catalog_proof(owner, "deadline:" + scope, a.tag): a for a in accounts}
@@ -104,7 +113,7 @@ async def manage(req):
             deadline = (str(plan[1]) if mode == "lead" else describe(plan)) if plan else ""
             route = next((r for r in routes if r.tag == a.tag), None)
             rows.append(dict(id=account_proof(service, owner, scope, route) if route else "",
-                             refId=ref, mode=mode, deadline=deadline,
+                             refId=ref, mode=mode, deadline=deadline, cycle=route in chosen,
                              name=prefs["names"].get(a.tag, f"Conta {i}"),
                              kind=workspace_label(a.kind), label=a.label or "E-mail indisponível",
                              active=bool(route and route.granted and selected.get("account") ==
@@ -120,7 +129,10 @@ async def manage(req):
             except Exception:
                 pass
         job = (group or {}).get("job")
-        return dict(revision=revision, threshold=threshold, rows=rows, archived=inactive, linked=bool(group), plain=bool(group and group.get("plain")),
+        lines, events = cycles.overview(service, owner, eligible, chosen)
+        return dict(cycleManual=manual, cycleEnabled=cycle_on, cycleHours=hours,
+                    cycleDetails="\n\n".join(lines) or "Nenhuma conta autorizada para ciclos.",
+                    cycleLog=cycles.history(events, limit=None), revision=revision, threshold=threshold, rows=rows, archived=inactive, linked=bool(group), plain=bool(group and group.get("plain")),
                     groups=[dict(id=k, name=names.get(int(k), "Grupo indisponível · …" + k[-4:])) for k in local] +
                            [dict(id="new", name="＋ Vincular outro grupo")],
                     project=project.name, automatic=auto, restoring=restoring,
@@ -135,14 +147,24 @@ async def manage(req):
                     browsers=[dict(id=k, name=v) for k, v in login_destinations().items()],
                     topics=[dict(id=k, recovery=bool(row.get("recovery")),
                                  priority=bool(row.get("priority")), exclusive=row["saved"]["thread_id"] in exclusive,
-                                 canPrioritize=can_prioritize(row["saved"]) and not row.get("native_topic") and not row.get("recovery"),
+                                 canPrioritize=can_prioritize(row["saved"]) and not row.get("native_topic") and not row.get("recovery") and not row.get("desktop_mode"),
                                  name=("🔒 Exclusiva · " if row["saved"]["thread_id"] in exclusive else "") +
+                                 ("🖥 Integrado · " if row.get("desktop_mode") else "") +
                                  ("⚡ " if row.get("priority") else "") +
                                  ("🔒 Histórico pendente · " if row.get("recovery") else "") +
                                  ("Conversa" if group.get("plain") else "Tópico " + k) + " · " +
                                  (ids[row["saved"]["account"]].name if row["saved"]["account"] in ids
                                   else "Conta indisponível")) for k, row in topics.items()])
     require(data.get("revision") == revision)
+    if action in ("cycle_manual", "cycle_auto", "cycle_start", "cycle_pause", "cycle_hours", "cycle_add", "cycle_remove"):
+        require(enabled)
+        op = action.removeprefix("cycle_")
+        value = ids.get(data.get("account")) if op in ("add", "remove") else data.get("value")
+        try:
+            cycles.change(service, owner, cycle_rev, op, value)
+        except DesktopError as exc:
+            raise PanelError(str(exc)) from None
+        return dict(message="Alteração salva.")
     if action == "limits":
         if not accounts:
             return dict(ranking=[], limits=[])
@@ -157,7 +179,7 @@ async def manage(req):
     route = ids.get(data.get("account"))
     value = data.get("value", "")
     if group and group.get("migration") and action in ("sync", "import", "control", "recover", "batch", "create", "attach", "change", "detach", "topic_priority", "exclusive_topic"):
-        raise PanelError("Migração pendente. Abra /topicos no privado para continuar.")
+        raise PanelError(f"Migração pendente. Abra {command_ref('topics')} no privado para continuar.")
     if action in ("models", "model_save"):
         from core.prompt_usage import options as model_options, configure as save_model, pin_detail, title as model_title
         tid = data.get("thread")
@@ -176,7 +198,7 @@ async def manage(req):
         index, mode = int(parts[1]), parts[2]
         require(mode == "auto" or (mode in ("once", "fixed") and index < len(pairs)))
         save_model(service, owner, view, scope, None if mode == "auto" else pairs[index], mode, view.preference)
-        return dict(message="Preferência salva. Use /refresh para atualizar o fixado no Telegram.")
+        return dict(message=f"Preferência salva. Use {command_ref('refresh')} para atualizar o fixado no Telegram.")
     if action == "threshold":
         require(value in ("0","10","20","30","40","50"))
         capacity_threshold(gate, owner, scope, int(value))
@@ -198,7 +220,7 @@ async def manage(req):
         active, view, _ = await prepare(service, owner, route, route.title)
         require((preferences(gate, owner, scope).get("selection") or {}) == selected)
         save_selection(gate, owner, scope, snapshot(active, owner, scope, view))
-        return dict(message="Conversa exclusiva selecionada. Abra /refresh no privado.")
+        return dict(message=f"Conversa exclusiva selecionada. Abra {command_ref('refresh')} no privado.")
     elif action == "select":
         require(selected.get("thread_id") not in exclusive, "A conta desta conversa é fixa.")
         require(enabled and restoring and route and route.granted,
@@ -323,7 +345,7 @@ async def manage(req):
                 require(await asyncio.to_thread(confirm_at_pc, notice, "Telecode AI · Importar"), "Cancelado.")
                 await forum.check(owner, current["key"])
                 enqueue(forum, owner, current["key"], current["sync_account"], rows)
-                return dict(message="Importação agendada. Acompanhe em /topicos ou atualize este painel.")
+                return dict(message=f"Importação agendada. Acompanhe em {command_ref('topics')} ou atualize este painel.")
         elif action in ("sync", "batch"):
             require(enabled and current and not current.get("plain") and restoring)
             if action == "sync" and value == "manual" and not data.get("reverse"):
@@ -360,6 +382,7 @@ async def manage(req):
                     "Confira o grupo, a autorização de envio e a retomada automática.")
             require(action != "change" or value in topics)
             if action == "change":
+                require(not topics[value].get("desktop_mode"), f"Volte ao modo isolado no tópico com {command_ref('mode')}.")
                 require(topics[value]["saved"]["thread_id"] not in exclusive, "A conta deste tópico é fixa.")
             old = topics.get(value) if action == "change" else None
             require(not (old or {}).get("recovery"), "Recupere o histórico antes de trocar a conta.")

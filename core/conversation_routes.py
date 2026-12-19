@@ -5,6 +5,7 @@ import hashlib
 import os
 from dataclasses import dataclass, field
 
+from core.command_names import command_ref
 from core.desktop_profiles import login, workspace_label
 from core.desktop_rpc import DesktopError
 from core.telegram_settings import names
@@ -59,7 +60,7 @@ def choices(gate, owner, project, *, archived=False):
 
 def verify_route(gate, owner, project, route, *, require_grant=True):
     if not route or route not in choices(gate, owner, project):
-        raise DesktopError("Cadastro ou pareamento alterado. Selecione uma conta em /accounts.")
+        raise DesktopError(f"Cadastro ou pareamento alterado. Selecione uma conta em {command_ref('accounts')}.")
     if require_grant and not route.granted:
         raise DesktopError("Autorize as conversas deste projeto no PC.")
 
@@ -69,14 +70,14 @@ async def verify_identity(rpc, gate, owner, route, *, quota=False):
     identity = await login(rpc)
     if (identify(gate, owner, identity) != route.tag or identity.workspace_type != route.kind
             or identity.label != route.label):
-        raise DesktopError("A sessão não corresponde à conta escolhida. Confira /accounts.")
+        raise DesktopError(f"A sessão não corresponde à conta escolhida. Confira {command_ref('accounts')}.")
     if quota:
         data = await checked_limits(rpc, gate, owner, route.scope, route.tag, identity)
         if hasattr(rpc, "models"):
             from core.prompt_usage import week
             rpc.week_before = week(data)
         if data.get("ordinaryUsageAllowed") is not True:
-            raise DesktopError("Uso indisponível nessa conta. Confira /usage ou escolha outra em /accounts.")
+            raise DesktopError(f"Uso indisponível nessa conta. Confira {command_ref('usage')} ou escolha outra em {command_ref('accounts')}.")
     return identity
 
 
@@ -85,10 +86,10 @@ async def authorize_project(gate, owner, project, route, *, grant):
     with registration_lock():
         verify_route(gate, owner, project, route, require_grant=False)
         if route.granted == grant:
-            raise DesktopError("A autorização mudou. Abra /accounts novamente.")
+            raise DesktopError(f"A autorização mudou. Abra {command_ref('accounts')} novamente.")
         if grant:
             if not route.kind or "***" not in route.label:
-                raise DesktopError("Não foi possível distinguir esta conta. Reconecte pelo /usage.")
+                raise DesktopError(f"Não foi possível distinguir esta conta. Reconecte pelo {command_ref('usage')}.")
             async with asyncio.timeout(25), profile_connection(route.profile_id) as rpc:
                 before = await verify_identity(rpc, gate, owner, route)
             notice = (
@@ -116,6 +117,8 @@ async def authorize_project(gate, owner, project, route, *, grant):
             projects.add(route.project_key)
         else:
             projects.discard(route.project_key)
+            if record.get("cycle_project") == route.project_key:
+                record.pop("cycle_project")
         record["projects"] = sorted(projects)
         write_catalog(gate, owner, route.scope, records)
         verify_scope(gate, owner, route.scope)

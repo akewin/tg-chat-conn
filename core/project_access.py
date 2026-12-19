@@ -1,5 +1,6 @@
 """Permissões locais por pareamento e pasta. Nunca aceite comandos livres."""
 import asyncio
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
@@ -216,6 +217,19 @@ class Execution:
         self.deadline = time.monotonic() + 900
         self.calls = 0
 
+    @contextmanager
+    def _waiting(self, label):
+        # Sinal local e temporário, sem dados da ação nem conteúdo da revisão.
+        meter = getattr(self.rpc, "meter", None)
+        live = meter.progress if meter and meter.client == self.client_id else None
+        if live:
+            live.waiting = label
+        try:
+            yield
+        finally:
+            if live:
+                live.waiting = ""
+
     async def guard(self):
         service = self.service
         require(self.rpc and service.running and service.running[0].thread_id == self.view.thread_id)
@@ -251,7 +265,8 @@ class Execution:
         require(self.level == 2)
         if op in ("replace", "create"):
             path, before, after, preview = plan(self.root, op, name, args)
-            require(self.review and await self.review(self, preview))
+            with self._waiting("Aguardando aprovação no privado"):
+                require(self.review and await self.review(self, preview))
             await self.guard()
             security.policy.audit.history("tool_approved")
             publish(self.root, name, path, before, after)
@@ -285,7 +300,8 @@ class Execution:
         if self.review:
             await self.review.local(self, op)
         await self.guard()
-        require(await asyncio.to_thread(confirm_at_pc, prompt, "Telecode AI · Aprovação local"))
+        with self._waiting("Aguardando aprovação no PC"):
+            require(await asyncio.to_thread(confirm_at_pc, prompt, "Telecode AI · Aprovação local"))
         await self.guard()
         if op == "commit":
             for p, (before, after) in self.files.items():

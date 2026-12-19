@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Optional
 from telegram import Update
 from telegram.ext import ContextTypes
+from core.command_names import command_ref
 from config import Config
 from core.project_manager import ProjectManager
 from bot.keyboards import projects_keyboard, browse_keyboard, main_menu_keyboard, path_hash
@@ -38,7 +39,7 @@ async def projects_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         "━━━━━━━━━━━━━━━━━━━━━━\n"
         f"Projeto ativo: `{active}`\n\n"
         "Selecione o projeto do Codex "
-        "ou use `/cd <caminho>`:"
+        f"ou use {command_ref('cd')} `<caminho>`:"
     )
     kb = projects_keyboard(projects)
 
@@ -56,7 +57,7 @@ async def cd_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
     if not context.args:
         curr = project_manager.get_active_project()
-        await update.message.reply_text(f"📁 Pasta atual:\n`{curr}`\n\nUso: `/cd <caminho>`", parse_mode="Markdown")
+        await update.message.reply_text(f"📁 Pasta atual:\n`{curr}`\n\nUso: {command_ref('cd')} `<caminho>`", parse_mode="Markdown")
         return
 
     target_path = " ".join(context.args).strip().strip('"').strip("'")

@@ -133,7 +133,7 @@ namespace Telecode {
                 if (dot.Fill.ToString() != expected[i] || label.Text != "Estado") return 9;
             }
             Console.WriteLine("OK quota indicator colors and labels");
-            foreach (string page in new [] { "Bot", "Pair", "Project", "Home", "Accounts", "Limits", "Topics", "Models", "Charts", "Security", "Versions" }) {
+            foreach (string page in new [] { "Bot", "Pair", "Project", "Home", "Accounts", "Limits", "Topics", "Models", "Cycles", "Charts", "Security", "Versions" }) {
                 var frame = shell.Preview(page);
                 frame.Measure(new Size(834, 571));
                 frame.Arrange(new Rect(0,0,834,571));
@@ -148,7 +148,7 @@ namespace Telecode {
                 png.Frames.Add(BitmapFrame.Create(img));
                 using (var output = File.Create(Path.Combine(root, page + ".png"))) png.Save(output);
             }
-            Console.WriteLine("OK WPF navigation and 11 screens");
+            Console.WriteLine("OK WPF navigation and 12 screens");
             return 0;
         }
     }

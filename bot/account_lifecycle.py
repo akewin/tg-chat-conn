@@ -1,4 +1,5 @@
 """Ciclo de vida das sessões isoladas. Nunca altera o login do Desktop."""
+from core.command_names import command_ref
 from bot.desktop_ui import ACCOUNTS
 from bot.selection import project_account_proof
 from core.conversation_routes import choices
@@ -27,7 +28,7 @@ def check_links(service, owner, route, groups):
         if any(row["saved"]["account"] == proof for row in group["topics"].values()):
             raise DesktopError("Troque a conta dos tópicos vinculados ou desvincule-os primeiro.")
         if (group.get("sync_account") or {}).get("account") == proof:
-            raise DesktopError("Troque ou remova a conta padrão de sincronização em /topicos.")
+            raise DesktopError(f"Troque ou remova a conta padrão de sincronização em {command_ref('topics')}.")
 
 
 async def change(service, owner, route, archived, op, *, retire=retire_profile, forum=None):
@@ -65,6 +66,7 @@ async def change(service, owner, route, archived, op, *, retire=retire_profile, 
             if op == "remove":
                 del records[route.tag]
             else:
+                item.pop("cycle_project", None)
                 item["projects"] = []
                 item["archived"] = op == "archive"
             write_catalog(gate, owner, scope, records)

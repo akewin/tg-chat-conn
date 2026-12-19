@@ -44,6 +44,7 @@ class LiveProgress:
     def __init__(self, summaries):
         self.summaries = summaries
         self.active = {}
+        self.waiting = ""
         self.recent = []
         self.summary = ""
         self.reason = None
@@ -52,6 +53,7 @@ class LiveProgress:
 
     def clear(self):
         self.active.clear()
+        self.waiting = ""
         self.recent.clear()
         self.summary = ""
         self.reason = self.buffer = None

@@ -25,7 +25,7 @@ No privado, escolha **/consumo → Capacidade**. No Windows, escolha **Consumo �
 ## Gerar e guardar
 
 - No Windows, abra **Consumo**, escolha gráfico, conta e período e clique em **Gerar gráfico**. **Salvar PNG** grava a imagem exibida na pasta que você escolher. Ao mudar um filtro, gere o gráfico novamente.
-- No privado do Telegram, use **/consumo** ou **/usage → Gráficos de consumo**. Toque em um gráfico, no filtro de conta ou no período para gerar outra imagem. Cada envio é uma mensagem nova. Busque `#consumo` para localizar as anteriores enquanto estiverem disponíveis no Telegram.
+- No privado do Telegram, use **/consumo** ou **/limites → Gráficos de consumo**. Toque em um gráfico, no filtro de conta ou no período para gerar outra imagem. Cada envio é uma mensagem nova. Busque `#consumo` para localizar as anteriores enquanto estiverem disponíveis no Telegram.
 - Para baixar ou encaminhar, permita a cópia em **/menu → Permissões** e use **Exportar PNG**. A exportação gera uma leitura nova em resolução integral. A permissão vale também para outras mensagens indicadas no painel de permissões. O gráfico de chats inclui títulos, por isso confira a imagem antes de compartilhar. As imagens exportadas e mensagens do Telegram seguem a retenção escolhida nesses destinos.
 
 ## O que é medido

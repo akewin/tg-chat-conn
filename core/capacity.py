@@ -82,7 +82,8 @@ def overview(accounts, limits, project, labels, now=None):
         lines.append(f"+{horizon}h · {pct(vals[0])} / {pct(vals[1])}")
     risks = [s for _, s in authorized if s.risk]
     if risks:
-        lines.append(f"⚠️ Risco de sobra semanal · {len(risks)} conta(s)")
+        count = len(risks)
+        lines.append(f"⚠️ Pode sobrar saldo semanal em {count} " + ("conta." if count == 1 else "contas."))
     lines += ["", "Médias por conta · pesos iguais. Bloqueado inclui perfis sem autorização."]
     low = min(b[0] for b in bars) if authorized and n == len(accounts) else None
-    return dict(text="\n".join(lines), bars=bars, low=low)
+    return dict(text="\n".join(lines), bars=bars, low=low, readings=(n, len(accounts)))

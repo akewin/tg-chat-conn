@@ -7,6 +7,7 @@ import math
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 
+from core.command_names import command_ref
 from config import Config
 from core.account_manager import AccountManager
 from core.login_session import extract_oauth_callback
@@ -40,7 +41,7 @@ def _auth_error(error):
     suffix = "\nAs credenciais anteriores foram restauradas." if getattr(error, "previous_restored", False) else ""
     if "workspace routing discovery unauthorized (401)" in str(error).lower():
         return ("O Codex rejeitou a autenticação dessa conta (401). "
-                "Use /login e autorize novamente a conta desejada. "
+                f"Use {command_ref('login')} e autorize novamente a conta desejada. "
                 "Se persistir após um login novo, verifique o acesso dessa conta no Codex/ChatGPT.") + suffix
     return str(error) + suffix
 
@@ -65,7 +66,7 @@ async def login_command(update: Update, context: ContextTypes.DEFAULT_TYPE, *, r
                 "A página localhost/127.0.0.1 pode não abrir no celular. Copie mesmo assim a URL da barra de endereço.\n\n"
                 "⏳ Aguardando sua URL de autorização para concluir o login.\n\n"
                 "Para escolher outra conta se o navegador entrar automaticamente, abra o link em uma janela anônima.\n\n"
-                f"Este link expira em cerca de {remaining_minutes} min. /login gera outro; /cancel_login cancela."
+                f"Este link expira em cerca de {remaining_minutes} min. {command_ref('login')} gera outro; {command_ref('cancel_login')} cancela."
             )
             await message.edit_text(text, reply_markup=_login_keyboard(info), parse_mode=None,
                                     disable_web_page_preview=True)
@@ -74,7 +75,7 @@ async def login_command(update: Update, context: ContextTypes.DEFAULT_TYPE, *, r
             await asyncio.to_thread(account_manager.cancel_pending_login)
             logger.warning("Não foi possível entregar o link de login (%s)", type(error).__name__)
             await message.edit_text("❌ Não foi possível abrir o login. " + _auth_error(error)
-                                    + "\nTente /login novamente.", parse_mode=None)
+                                    + f"\nTente {command_ref('login')} novamente.", parse_mode=None)
 
 
 async def cancel_login_command(update, context):
@@ -83,7 +84,7 @@ async def cancel_login_command(update, context):
     async with _auth_lock:
         cancelled = await asyncio.to_thread(account_manager.cancel_pending_login)
     await update.effective_message.reply_text(
-        "Login cancelado. Use /login para gerar outro link." if cancelled else "Não há login em andamento. Use /login para entrar.",
+        f"Login cancelado. Use {command_ref('login')} para gerar outro link." if cancelled else f"Não há login em andamento. Use {command_ref('login')} para entrar.",
         parse_mode=None)
 
 
@@ -107,7 +108,7 @@ async def saved_accounts_command(update: Update, context: ContextTypes.DEFAULT_T
             "Selecione uma conta salva para ativá-la quando as tarefas terminarem. "
             "As contas e conversas pertencem ao ambiente separado do bot.")
     if account_manager.has_pending_login:
-        text += "\n\nHá um link de login aberto. Cole a URL de retorno ou use /cancel_login."
+        text += f"\n\nHá um link de login aberto. Cole a URL de retorno ou use {command_ref('cancel_login')}."
     keyboard = accounts_keyboard(accounts, active_email)
     if update.callback_query:
         await update.callback_query.edit_message_text(text, reply_markup=keyboard, parse_mode=None)
@@ -137,7 +138,7 @@ async def _activate(email, context, *, fresh_login=False):
 async def _finish_login(update, context, callback_text=None, login_id=None):
     async with _auth_lock:
         if login_id and login_id != account_manager.pending_login_id:
-            await update.effective_message.reply_text("Este botão é de um login antigo ou expirado. Use /login.", parse_mode=None)
+            await update.effective_message.reply_text(f"Este botão é de um login antigo ou expirado. Use {command_ref('login')}.", parse_mode=None)
             return
         message = await update.effective_message.reply_text("🔄 Confirmando a autorização…", parse_mode=None)
         try:
@@ -153,11 +154,11 @@ async def _finish_login(update, context, callback_text=None, login_id=None):
             logger.warning("Não foi possível ativar a conta autorizada (%s)", type(error).__name__)
             await message.edit_text(
                 f"A conta {email} foi salva, mas o Codex não confirmou a ativação.\n"
-                + _auth_error(error) + "\nVeja /accounts.",
+                + _auth_error(error) + f"\nVeja {command_ref('accounts')}.",
                 reply_markup=main_menu_keyboard(), parse_mode=None)
             return
-        text = (f"✅ Login concluído. Conta ativa: {email}\nUse /accounts para entrar em outra conta ou abrir Contas salvas."
-                if activated else f"✅ Conta {email} salva.\nAguarde as tarefas terminarem e ative-a em /accounts → Contas salvas.")
+        text = (f"✅ Login concluído. Conta ativa: {email}\nUse {command_ref('accounts')} para entrar em outra conta ou abrir Contas salvas."
+                if activated else f"✅ Conta {email} salva.\nAguarde as tarefas terminarem e ative-a em {command_ref('accounts')} → Contas salvas.")
         await message.edit_text(text, reply_markup=main_menu_keyboard(), parse_mode=None)
 
 
@@ -190,7 +191,7 @@ async def account_callback_query(update: Update, context: ContextTypes.DEFAULT_T
         async with _auth_lock:
             cancelled = await asyncio.to_thread(account_manager.cancel_pending_login, data.removeprefix("acc:cancel:"))
         await query.edit_message_text(
-            "Login cancelado. Use /login para gerar outro link." if cancelled else "Este login já foi encerrado. Use /login.",
+            f"Login cancelado. Use {command_ref('login')} para gerar outro link." if cancelled else f"Este login já foi encerrado. Use {command_ref('login')}.",
             parse_mode=None)
     elif data.startswith("acc:complete:"):
         await _finish_login(update, context, login_id=data.removeprefix("acc:complete:"))
@@ -198,7 +199,7 @@ async def account_callback_query(update: Update, context: ContextTypes.DEFAULT_T
         async with _auth_lock:
             email = get_email_by_hash(data.removeprefix("acc:switch:"))
             if not email:
-                await query.edit_message_text("Conta não encontrada. Abra /accounts.", parse_mode=None)
+                await query.edit_message_text(f"Conta não encontrada. Abra {command_ref('accounts')}.", parse_mode=None)
                 return
             try:
                 activated = await _activate(email, context)

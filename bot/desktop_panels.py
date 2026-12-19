@@ -38,7 +38,7 @@ def _remember(update, context, nonce, now, actions):
     # Não guardar rascunhos, confirmações, operações de conta ou permissões.
     safe = {i: action for i, action in enumerate(actions) if action[0] in ("list", "read")
             and action != ("list", None)}
-    if not safe or any(a[0] in ("send", "send_reply", "release", "confirm_pc", "restore_pc") for a in actions):
+    if not safe or any(a[0] in ("send", "send_reply", "review_draft", "release", "confirm_pc", "restore_pc") for a in actions):
         return
     bound = _binding(context.bot_data["desktop"], update.effective_user.id)
     if not bound:
@@ -47,6 +47,11 @@ def _remember(update, context, nonce, now, actions):
     while cache and (len(cache) >= MAX_READ_PANELS or now - next(iter(cache.values()))[0] > READ_TTL):
         cache.popitem(last=False)
     cache[nonce] = now, bound, safe
+
+
+def expire_panel(state, nonce):
+    if state.get("panel", (None,))[0] == nonce:
+        state.pop("panel", None)
 
 
 def _keyboard(buttons, nonce):
@@ -74,6 +79,14 @@ async def panel(update, context, text, buttons=(), *, body=None, limits=False):
     nonce, now = secrets.token_urlsafe(9), time.monotonic()
     actions = [value for _, value in buttons]
     context.user_data["panel"] = nonce, now, actions
+    if actions and actions[0][0] in ("send", "send_reply", "review_draft"):
+        from bot.private_draft import Draft
+        draft = actions[0][-1]
+        if isinstance(draft, Draft):
+            import asyncio
+            # O temporizador não captura nem o texto nem as ações de outro painel.
+            asyncio.get_running_loop().call_later(
+                max(0, PAGE_TTL - (now - draft.delivery.started)), expire_panel, context.user_data, nonce)
     _remember(update, context, nonce, now, actions)
     options = dict(reply_markup=_keyboard(buttons, nonce), **styled(text, body=body))
     html = content(text, body, limits=limits)

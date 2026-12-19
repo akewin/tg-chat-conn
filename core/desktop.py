@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from core.command_names import command_ref
 from config import Config
 from core.access_key import AccessGate
 from core.desktop_outbox import Outbox
@@ -35,14 +36,16 @@ class Revision:
     writer_locked: bool = field(default=False, compare=False)
     model_pair: tuple = field(default=("", ""), compare=False)
     preference: tuple = field(default=(), compare=False)
+    abort_stamp: tuple = field(default=(), repr=False)
     native_revision: tuple = field(default=(), repr=False)
+    desktop_access: int | None = field(default=None, compare=False, repr=False)
 
 
 class EmptyTopic(dict):
     """Marcador interno exclusivo para a primeira mensagem de um tópico verificado."""
 
 
-def revision(thread, turn, account):
+def revision(thread, turn, account, *, resumed_interruption=False):
     state = thread.get("status") or {}
     kind = state.get("type")
     direct = thread.get("canAcceptDirectInput")
@@ -50,6 +53,8 @@ def revision(thread, turn, account):
     queue = ((kind == "notLoaded" and direct is None) or
              (kind in ("idle", "active") and direct is True
               and turn.get("status") == ("inProgress" if kind == "active" else "completed")))
+    if resumed_interruption and kind == "idle" and direct is True and turn.get("status") == "interrupted":
+        queue = True  # Só na revalidação sob a trava do executor, nunca na fila do Desktop.
     ready = (queue and not state.get("activeFlags") and thread.get("updatedAt") and (turn.get("id") or isinstance(turn, EmptyTopic))
              and not thread.get("ephemeral") and not thread.get("parentThreadId")
              and turn.get("status") in ("completed", "inProgress", "interrupted"))
@@ -115,7 +120,7 @@ class Desktop:
         async with self._lock:
             current = await self.accounts(user_id)
             if current != expected or not current.number:
-                raise DesktopError("Login ou workspace alterado. Verifique /accounts novamente.")
+                raise DesktopError(f"Login ou workspace alterado. Verifique {command_ref('accounts')} novamente.")
             if self.outbox.busy() and not self.outbox.owned_by(current.active):
                 raise DesktopError("Há um envio pendente. Volte à conta anterior e consulte /status primeiro.")
             self.selected = current.stamp
@@ -128,7 +133,7 @@ class Desktop:
         if self.selected is None and current.number == 1:
             self.selected = current.stamp
         if not current.number or current.stamp != self.selected:
-            raise DesktopError("Conta diferente. Confirme a seleção em /accounts antes de abrir a conversa.")
+            raise DesktopError(f"Conta diferente. Confirme a seleção em {command_ref('accounts')} antes de abrir a conversa.")
         return current
 
     @asynccontextmanager
@@ -226,7 +231,7 @@ class Desktop:
                 return thread, EmptyTopic(status="completed", itemsView="full", items=[]), None
             raise DesktopError("Não há turnos disponíveis nesta página.")
         if getattr(rpc, "empty_origin", None) == thread_id:
-            raise DesktopError("A conversa recebeu uma mensagem. Use /refresh.")
+            raise DesktopError(f"A conversa recebeu uma mensagem. Use {command_ref('refresh')}.")
         return thread, page["data"][0], page.get("nextCursor")
 
     async def _latest_view(self, rpc, thread, view):

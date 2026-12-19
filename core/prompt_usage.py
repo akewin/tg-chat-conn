@@ -3,6 +3,7 @@ import hashlib
 import re
 import time
 
+from core.command_names import command_ref
 from core.consumption import record
 from core.conversation_routes import project_key
 from core.desktop_rpc import DesktopError
@@ -70,14 +71,14 @@ def configure(service, owner, view, scope, pair, mode, previous):
 
 async def options(service, owner, view):
     route = service.route
-    if not route or service.running or service.outbox.busy():
+    if not route or service.running or service.outbox.pending(view.thread_id):
         raise DesktopError("Escolha uma conta autorizada e aguarde o fim do envio.")
     async with service._connection(owner) as (rpc, account):
         await service._visible(rpc, view.thread_id)
         thread = (await rpc.call("thread/read", {"threadId": view.thread_id, "includeTurns": False}))["thread"]
         if (account.stamp != view.stamp or thread.get("id") != view.thread_id
                 or thread.get("sessionId") != view.session or not service._in_scope(thread)):
-            raise DesktopError("Vínculo alterado. Use /refresh.")
+            raise DesktopError(f"Vínculo alterado. Use {command_ref('refresh')}.")
         pairs = await catalog(rpc)
     service._check(owner, route)
     return pairs
@@ -171,7 +172,7 @@ def save_meter(service, owner, view, route, meter, turn):
         rows[digest(view.thread_id+"/"+turn)] = [now, route.tag, meter.total[0], meter.delta]
 
 
-def pin_detail(service, owner, scope, view, tag):
+def pin_metrics(service, owner, scope, view, tag):
     try:
         now = time.time()
         with store(service, owner, view, scope) as state:
@@ -198,7 +199,12 @@ def pin_detail(service, owner, scope, view, tag):
         percent = f"≈{sum(amounts):g}%" if amounts and None not in amounts else "—"
         count = f"{tokens:,}".replace(",", ".") if tokens else "—"
         from core.project_access import indicator
-        return f"{indicator(service).split()[0]} {label} · 24h {count} tk · Δ7d {percent}"
+        return f"{indicator(service).split()[0]} {label}", count, percent
     except Exception:
         from core.project_access import indicator
-        return f"{indicator(service).split()[0]} Modelo · — · 24h — · Δ7d —"
+        return f"{indicator(service).split()[0]} Modelo · —", "—", "—"
+
+
+def pin_detail(service, owner, scope, view, tag):
+    label, count, percent = pin_metrics(service, owner, scope, view, tag)
+    return f"{label} · 24h {count} tk · Δ7d {percent}"

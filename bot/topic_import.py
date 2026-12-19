@@ -5,6 +5,8 @@ import secrets
 
 from telegram.ext import ApplicationHandlerStop, TypeHandler
 
+from bot.i18n import background_language
+from core.command_names import command_ref, instructions
 from bot.desktop_ui import send_panel, styled
 from bot.telegram_rich import content, edit_rich_at
 from bot.forum import STALE, MissingPermissions, title_hash
@@ -35,9 +37,9 @@ def conflict(group, digest):
 async def plan(forum, owner, service, key):
     group = await forum.check(owner, key)
     if group.get("job") or group.get("plain") or not group.get("sync_account"):
-        raise DesktopError("Confira a conta padrão e a importação em /topicos.")
+        raise DesktopError(f"Confira a conta padrão e a importação em {command_ref('topics')}.")
     if snapshot(service, owner, forum.scope, None) != group["sync_account"]:
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     rows, cursors, cursor = {}, set(), None
     while True:
         page, cursor = await service.topic_candidates(owner, cursor=cursor)
@@ -62,7 +64,7 @@ def enqueue(forum, owner, key, proof, rows):
     if (current.get("sync_account") != proof or not proof or current.get("job") or not rows
             or current.get("plain") or current.get("migration")
             or not preferences(forum.gate, owner, forum.scope).get("auto_restore", True)):
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     queue = {tid: title_hash(name) for tid, name in rows}
     job = dict(token=secrets.token_hex(12), account=proof, queue=queue, total=len(queue),
                done=0, skipped=0, paused=False, mid=None)
@@ -100,12 +102,12 @@ def notice(forum, job, detail="", *, cancelled=False):
     if cancelled:
         hint = "Os tópicos criados foram mantidos."
     elif not job["queue"]:
-        hint = ("Em /topicos → Administrar grupo, abra Gerenciar importação para revisar e tentar as pendentes."
-                if job.get("pending") else "Confira os vínculos em /topicos.")
+        hint = (f"Em {command_ref('topics')} → Administrar grupo, abra Gerenciar importação para revisar e tentar as pendentes."
+                if job.get("pending") else f"Confira os vínculos em {command_ref('topics')}.")
     elif job["paused"]:
-        hint = "Para retomar, abra /topicos → Administrar grupo → Gerenciar importação."
+        hint = f"Para retomar, abra {command_ref('topics')} → Administrar grupo → Gerenciar importação."
     else:
-        hint = "🔄 Atualização automática a cada item.\nGerencie o lote em /topicos."
+        hint = f"🔄 Atualização automática a cada item.\nGerencie o lote em {command_ref('topics')}."
     return "\n\n".join(filter(None, (header, progress(job, cancelled=cancelled), detail, hint)))
 
 
@@ -119,20 +121,20 @@ def control(forum, owner, key, token, op):
     group = forum.binding(owner, key)
     job = group.get("job")
     if not job or job["token"] != token or group.get("migration") or op not in ("pause", "resume", "cancel", "skip", "retry", "reserve"):
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     if op == "cancel":
         forum.save(owner, dict(group, job=None))
         return "Lote encerrado. Os tópicos criados foram mantidos."
     if op in ("retry", "reserve"):
         if job["queue"] or not job.get("pending") or job["account"] != group.get("sync_account"):
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         queue = {tid: item[0] for tid, item in job["pending"].items()}
         job = dict(job, queue=queue, pending={}, reserve=op == "reserve", done=0, skipped=0, total=len(queue))
     if not job["queue"]:
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     if op == "skip":
         if not job["paused"] or not job["queue"]:
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         queue = dict(job["queue"])
         del queue[next(iter(queue))]
         job = dict(job, queue=queue, skipped=job["skipped"] + 1)
@@ -179,7 +181,7 @@ async def step(forum, owner):
         group = await forum.check(owner, key)
         stage = "conta padrão e autenticação"
         if job["account"] != group.get("sync_account"):
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         if tid in linked(group) or tid in excluded(group) or conflict(group, digest):
             job = dict(job, skipped=job["skipped"] + 1)
             detail = "Vínculo existente, criação não confirmada ou título em conflito."
@@ -200,13 +202,13 @@ async def step(forum, owner):
             else:
                 if title_hash(title) != digest:
                     job = dict(job, skipped=job["skipped"] + 1)
-                    detail = "Título alterado. Revise a conversa em /topicos."
+                    detail = f"Título alterado. Revise a conversa em {command_ref('topics')}."
                 else:
                     stage = "criação e vínculo do tópico"
                     result = await forum.link(owner, context, key, None, saved, title, None, service=service, recovery=marker)
                     job = dict(job, done=job["done"] + 1)
                     if "⚠" in result:
-                        detail = "Confira o fixado com /refresh no tópico."
+                        detail = f"Confira o fixado com {command_ref('refresh')} no tópico."
         queue = dict(job["queue"])
         del queue[tid]
         job = dict(job, queue=queue, paused=not queue and bool(job.get("pending")))
@@ -216,7 +218,7 @@ async def step(forum, owner):
             return
         # Sem repetição cega após erro. Se houve tentativa de criação, a reserva
         # assinada em Forum.link também bloqueia a repetição em um novo lote.
-        detail = ("Confira o grupo antes de retomar. Se o tópico existir, use /vincular nele."
+        detail = (f"Confira o grupo antes de retomar. Se o tópico existir, use {command_ref('link')} nele."
                   if tid in excluded(forum.group) else "Confira a conta e a conversa antes de continuar.")
         reason = f"Falha na etapa de {stage}."
         if isinstance(exc, MissingPermissions):
@@ -253,6 +255,7 @@ def schedule_import(app, root):
             if owner and not root.desktop.running and not root.desktop.outbox.busy():
                 root.load(owner)
                 prefs = preferences(root.gate, owner, root.scope)
+                background_language(root.gate, root.scope, prefs)
                 active = [g for g in forums(prefs).values() if g.get("job") and not g["job"]["paused"]
                           and not g.get("migration")]
                 if active and prefs.get("auto_restore", True):

@@ -80,7 +80,7 @@ async def restore_snapshot(service, owner, scope, saved, *, private=True):
                    and account_proof(service, owner, scope, r) == saved["account"]]
         if len(matches) != 1:
             raise DesktopError("Seleção indisponível.")
-        await service.choose(owner, matches[0])
+        await service.choose(owner, matches[0], thread_id=saved["thread_id"])
     else:
         raise DesktopError("Modo ou projeto alterado.")
     verify_scope(service.gate, owner, scope)
@@ -135,10 +135,10 @@ async def fresh_target(update, context, owner):
     state.pop("restored_at")
     service = context.bot_data["desktop"]
     previous = state["link"]
-    if not previous.method or service.outbox.busy():
+    if not previous.method or service.outbox.pending(previous.thread_id):
         return None
     view, title, _, _ = await service.history(owner, previous.thread_id, previous=previous, structured=True)
-    if view != previous or not view.method or service.outbox.busy():
+    if view != previous or not view.method or service.outbox.pending(previous.thread_id):
         return None
     verify_scope(service.gate, owner, context.bot_data["menu_scope"])
     return view, " ".join(title.split()), time.monotonic()

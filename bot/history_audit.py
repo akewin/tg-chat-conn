@@ -8,6 +8,8 @@ from functools import partial
 
 from telegram.ext import ApplicationHandlerStop, TypeHandler
 
+from bot.i18n import background_language
+from core.command_names import command_ref
 from bot.desktop_ui import body_pages, quick_keys, styled
 from bot.telegram_rich import content, send_rich
 from bot.topic_recovery import binding, chain, digest, head, history_stamp, snapshot, FAILED
@@ -42,13 +44,13 @@ def progress(group):
     done = sum(bool(j.get("done")) for j in jobs)
     current = next((j for j in jobs if j.get("count") and not j.get("done")), None)
     size = 10 * done // len(jobs)
-    lines = ["", "📚 Históricos · " + ("Pausado" if group.get("audit_pause") else "Leitura pelo Desktop"),
+    lines = ["", "📚 Históricos · " + ("Pausado" if group.get("audit_pause") else "Verificação de origem"),
              "█" * size + "░" * (10 - size) + f" {100*done//len(jobs)}% · {done}/{len(jobs)} verificados"]
     if current:
         lines.append(f"📖 {current['count']}/{current['total']} turnos")
     waiting = sum(bool(j.get("retry")) for j in jobs)
     if waiting:
-        lines.append(f"🕓 {waiting} aguardando nova tentativa · confira a conta ativa no Desktop")
+        lines.append(f"🕓 {waiting} aguardando nova tentativa · confira a conta do tópico")
     return lines + ["🔒 Envio depende da validação da conta do tópico."]
 
 
@@ -84,13 +86,18 @@ async def inspect_page(forum, owner, row, *, display=False, cursor=None, activat
     tid = saved["thread_id"]
     old = row.get("audit", {})
     # Evitar iniciar processos autenticados para cada tópico quando o Desktop usa outro espaço.
-    async with connect() as proxy:
-        active = await profile(forum.gate, owner, proxy)
-    if not any(r.granted and r.tag == active.active and r.kind == active.workspace_type
-               and account_proof(forum.desktop, owner, forum.scope, r) == saved["account"]
-               for r in forum.desktop.routes(owner)):
-        raise WaitingAccount(FAILED)
+    local = forum.desktop.isolated_topics
+    if not local:
+        async with connect() as proxy:
+            active = await profile(forum.gate, owner, proxy)
+        if not any(r.granted and r.tag == active.active and r.kind == active.workspace_type
+                   and account_proof(forum.desktop, owner, forum.scope, r) == saved["account"]
+                   for r in forum.desktop.routes(owner)):
+            raise WaitingAccount(FAILED)
     service = await isolated(forum, owner, dict(saved, thread_id=None, tree=None))
+
+    if local:
+        service.native_topic = dict(tid=tid, fork=marker["fork"])
 
     async def origin():
         async with service._connection(owner) as (rpc, account):
@@ -100,10 +107,13 @@ async def inspect_page(forum, owner, row, *, display=False, cursor=None, activat
 
     before = await origin()
     native = Desktop(service.project, False, gate=forum.gate, connector=partial(connect, history_page=True))
-    async with native.connector() as rpc:
-        await verify_identity(rpc, forum.gate, owner, service.route)
+    async with (service._channel(service.route) if local else native.connector()) as rpc:
+        identity_seen = await verify_identity(rpc, forum.gate, owner, service.route)
+        if local:
+            require(identity_seen.session == service.session)
         account = await profile(forum.gate, owner, rpc)
-        require(account.number and account.active == service.route.tag and account.workspace_type == service.route.kind)
+        require(account.number and account.active == service.route.tag and account.workspace_type == service.route.kind
+                and (not local or account.session == service.session))
 
         async def identity():
             thread, view, anchor = await head(native, rpc, account, tid)
@@ -127,7 +137,7 @@ async def inspect_page(forum, owner, row, *, display=False, cursor=None, activat
             require((turn["id"], turn["status"]) in ids and (cursor or turn["id"] == latest))
             result = conversation_text(turn, structured=True), older
             if activation:
-                result = latest, (account.session, before[1])
+                result = latest, (None if local else account.session, before[1])
         else:
             limit = old.get("limit", 32)
             if stamp != old.get("stamp"):
@@ -165,7 +175,7 @@ async def show(forum, owner, key, topic, row, query, message):
     if query:
         action = nav.get((topic, message.message_id, query.data))
         if not action or action[:2] != (key, row["version"]):
-            return await query.answer("Abra /history novamente.")
+            return await query.answer(f"Abra {command_ref('history')} novamente.")
         cursor, index = action[2:]
         await query.answer("Conferindo a origem…")
     try:
@@ -175,7 +185,7 @@ async def show(forum, owner, key, topic, row, query, message):
             from bot.topic_recovery import report
             text = await restart(forum, owner, key, topic, row)
             return await report(forum, owner, key, topic, row, text)
-        raise DesktopError("Leitura suspensa. Confira a conta ativa no Desktop e consulte /status no tópico.") from None
+        raise DesktopError("Leitura suspensa. Confira a conta vinculada e consulte /status no tópico.") from None
     pages = list(body_pages(body, 3100))
     part = pages[index]
     actions = {}
@@ -243,6 +253,7 @@ def schedule(app, root):
                 return
             root.load(owner)
             prefs = preferences(root.gate, owner, root.scope)
+            background_language(root.gate, root.scope, prefs)
             if not prefs.get("auto_restore", True):
                 return
             groups = forums(prefs)
@@ -260,7 +271,9 @@ def schedule(app, root):
                 if state.get("waiting"):
                     waiting[row["saved"]["account"]] = state["retry"]
                 update(forum, owner, topic, row, state)
-                if row.get("pin") and (state.get("done") or "audit" not in row):
+                total = state.get("total") or 1
+                advanced = 10 * state.get("count", 0) // total > 10 * row.get("audit", {}).get("count", 0) // total
+                if row.get("pin") and (state.get("done") or "audit" not in row or advanced):
                     from bot.topic_recovery import refresh_notice
                     await refresh_notice(forum, owner, key, topic, row["version"])
                 delay = 4 if not state.get("retry") else 20

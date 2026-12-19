@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 
+from core.command_names import command_ref
 from bot.account_names import account_tools
 from bot.desktop_ui import ACCOUNTS, HOME, PRIVACY, USAGE, NAV, account_status, account_summary, edit, order_button, ordering, quick_keys, send_panel
 from bot.selection import forget_route, remember, snapshot
@@ -53,7 +54,7 @@ async def ranked_routes(context, service, owner, scope, rows):
     emails = await account_emails(service.gate, owner, scope, accounts,
                                   {row.tag for row in rows}, limits=limits, display_cache=saved[1])
     if rows != service.routes(owner):
-        raise DesktopError("A lista de contas mudou. Abra /accounts novamente.")
+        raise DesktopError(f"A lista de contas mudou. Abra {command_ref('accounts')} novamente.")
     return emails, limits
 
 
@@ -68,7 +69,7 @@ def uses_priority(service, owner, view, enabled=None):
     row = service.route
     if not row or not view or view.stamp != (row.tag, service.session):
         if enabled is not None:
-            raise DesktopError("A conta mudou. Use /refresh.")
+            raise DesktopError(f"A conta mudou. Use {command_ref('refresh')}.")
         return False
     return priority_thread(service.gate, owner, row.scope, row.project_key,
                            snapshot(service, owner, row.scope, view), enabled)
@@ -79,7 +80,7 @@ async def priority_setting(update, context, panel, view, enabled, confirmed=Fals
     owner = update.effective_user.id
     state = context.user_data
     if (state.get("link") != view or state.get("selected") != view.thread_id
-            or service.running or service.outbox.busy() or uses_priority(service, owner, view) == enabled):
+            or service.running or service.outbox.pending(view.thread_id) or uses_priority(service, owner, view) == enabled):
         raise DesktopError("Seleção alterada ou envio pendente. Confira /status.")
     state.pop("target", None)
     back = ("🔄 Voltar à conversa", ("read", view.thread_id, None, 0, view))
@@ -88,7 +89,7 @@ async def priority_setting(update, context, panel, view, enabled, confirmed=Fals
                            [("✅ Ativar nesta conversa", ("priority", view, True, True)), back])
     uses_priority(service, owner, view, enabled)
     text = ("⚡ Prioridade automática ativa. A conta será conferida antes do próximo envio." if enabled else
-            "📌 Prioridade automática desativada. Volta a valer a regra do projeto em /accounts.")
+            f"📌 Prioridade automática desativada. Volta a valer a regra do projeto em {command_ref('accounts')}.")
     return await panel(update, context, text, [back, ACCOUNTS])
 
 
@@ -192,6 +193,7 @@ async def account_options(update, context, panel, page):
     archived = archived_routes(service, owner)
     buttons = [button for button in account_tools(service, owner) if button[1][0] != "login_options"]
     if rows:
+        buttons.append(("⏱️ Ciclos de 5h", ("cycles",)))
         buttons.extend([PRIVATE, ("🔐 Permissões do projeto", ("permissions", 0))])
     if rows or archived:
         buttons.append(("🗃 Gerenciar contas", ("lifecycle",)))
@@ -201,7 +203,7 @@ async def account_options(update, context, panel, page):
         f"⚙️ Opções de contas\n📁 {service.project.name[:60]}\n\n"
         f"👤 Ativas · {len(rows)}\n📦 Arquivadas · {len(archived)}\n\n"
         "Em Gerenciar contas, escolha o perfil para arquivar ou remover." if rows or archived else
-        "⚙️ Opções de contas\n\nAdicione uma conta em /accounts para começar.",
+        f"⚙️ Opções de contas\n\nAdicione uma conta em {command_ref('accounts')} para começar.",
         buttons + [("↩️ Voltar às contas", ("accounts", page)), HOME])
 
 
@@ -210,7 +212,7 @@ async def switch_setting(update, context, panel, action, scope, key, enabled):
     owner = update.effective_user.id
     verify_scope(service.gate, owner, scope)
     if project_key(service.project) != key:
-        raise DesktopError("O projeto mudou. Abra /accounts.")
+        raise DesktopError(f"O projeto mudou. Abra {command_ref('accounts')}.")
     if enabled and action == "switch":
         return await panel(update, context,
                            f"🔁 Ativar troca automática?\n\n📁 {service.project.name[:60]}\n\n"
@@ -228,7 +230,7 @@ async def permission_prompt(service, owner, row, grant, message):
         await service.permission(owner, row, grant)
         if not grant:
             forget_route(service, owner, row)
-        text = ("Conversas autorizadas. Use /accounts e escolha a conta."
+        text = (f"Conversas autorizadas. Use {command_ref('accounts')} e escolha a conta."
                 if grant else "Autorização retirada. Os limites continuam disponíveis.")
     except Exception as exc:
         text = str(exc) if isinstance(exc, DesktopError) else "Não foi possível confirmar a permissão no PC."
@@ -259,9 +261,9 @@ async def handle_route(update, context, action, args, panel):
         track(context, permission_prompt(service, owner, row, args[1], message))
         return
     if previous and service.exclusive(owner, previous.thread_id):
-        raise DesktopError("🔒 Conta fixa. Abra outra conversa em /chats para mudar de conta.")
+        raise DesktopError(f"🔒 Conta fixa. Abra outra conversa em {command_ref('chats')} para mudar de conta.")
     priority_was_active = uses_priority(service, owner, previous)
-    await service.choose(owner, row)
+    await service.choose(owner, row, thread_id=previous.thread_id if previous else None)
     if priority_was_active:
         priority_thread(service.gate, owner, row.scope, row.project_key,
                         snapshot(service, owner, row.scope, previous), False)
@@ -288,18 +290,23 @@ async def auto_switch(context, owner, revision, *, interaction=None):
             result = await service.replacement(owner, revision, after_reply=interaction is not None,
                                                priority=priority)
     except TimeoutError:
-        raise DesktopError("Tempo esgotado ao conferir contas. Nada enviado. Use /refresh.") from None
+        raise DesktopError(f"Tempo esgotado ao conferir contas. Nada enviado. Use {command_ref('refresh')}.") from None
     if not result or (interaction is not None and context.bot_data.get("interaction") is not interaction):
         return None
     row, view, title, balances, reason = result
     if (state.get("link") != revision or state.get("selected") != view.thread_id
             or priority != uses_priority(service, owner, revision)):
-        raise DesktopError("A conversa mudou. Use /refresh.")
+        raise DesktopError(f"A conversa mudou. Use {command_ref('refresh')}.")
     service.route, service.session = row, view.stamp[1]
     previous = state.copy()
     try:
         state.clear()
         state.update(link=view, active_name=title, selected=view.thread_id)
+        if "continuous" in previous:
+            from bot.private_draft import destination
+            state["continuous"] = destination(service, owner, view)
+            if interaction is not None:
+                state["automatic_from"] = source.title
         remember(context, owner)
     except Exception:
         service.route, service.session = source, revision.stamp[1]
@@ -314,17 +321,20 @@ async def auto_switch(context, owner, revision, *, interaction=None):
 
 
 async def send_selected(service, owner, row, revision, text, message, automatic, receive, on_busy, context,
-                        interaction=None):
+                        interaction=None, delivery=None):
     try:
         verify_route(service.gate, owner, service.project, row)
         if service.route != row:
-            raise DesktopError("Conta alterada. Verifique /accounts.")
+            raise DesktopError(f"Conta alterada. Verifique {command_ref('accounts')}.")
         target = pin_target(context, owner)
         from bot.project_review import reviewer
         client_id = await service.send(owner, revision, text,
                                        review=reviewer(context, context.user_data.get("active_name")))
     except Exception as exc:
         verify_scope(service.gate, owner, row.scope)
+        from core.account_desktop import PreparationError
+        if isinstance(exc, PreparationError):
+            return await on_busy("🔒 Nada enviado\n\n" + str(exc), preparing=True)
         if isinstance(exc, ConversationBusy):
             return await on_busy(str(exc))
         error = str(exc) if isinstance(exc, DesktopError) else "Confira /status antes de repetir."
@@ -334,33 +344,34 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
     running = service.running
     worker = running[1] if running and running[0].client_id == client_id else None
     try:
-        updated = await edit(message, f"⏳ Pedido iniciado\n\n👤 {row.title}\n\n"
-                   "Aguarde a conclusão para retomar esta conversa no PC. Use /status para acompanhar.",
-                             gate=service.gate, owner=owner)
+        from bot.live_progress import follow, receipt, started
+        opening, body = started(row.title)
+        updated = await edit(message, opening, body=body, gate=service.gate, owner=owner)
         if target and worker and not worker.done():
             pin = context.bot_data["active_pin"]
             cached = pin.last_balances
             if cached and cached[:3] == (row.scope, revision.thread_id, revision.stamp):
                 await refresh_pin(context, owner, target=target, balances=cached[3])
         from bot.prompt_panel import meter_for
-        from bot.live_progress import follow
-        async def progress(value):
-            nonlocal updated
-            verify_scope(service.gate, owner, row.scope)
-            verify_route(service.gate, owner, service.project, row)
-            updated = await edit(updated or message, value, gate=service.gate, owner=owner) or updated
         await follow(service, client_id, worker, owner, row, revision, updated or message)
         context.bot_data.pop("account_display", None)
         if automatic:
-            await receive(service, owner, revision.thread_id, client_id, updated or message)
+            await receive(service, owner, revision.thread_id, client_id, updated or message,
+                          delivery, row.title)
         else:
             meter = meter_for(service, client_id)
-            if meter and (meter.previous or meter.live):
-                await progress(meter.text() + "\n\nConfira a resposta em /status.")
+            if meter and meter.tid != revision.thread_id:
+                meter = None
+            if delivery or (meter and (meter.previous or meter.live)):
+                verify_scope(service.gate, owner, row.scope)
+                verify_route(service.gate, owner, service.project, row)
+                report = delivery.report(row.title) + "\n" if delivery else ""
+                value, body = receipt(meter, note=report + "Confira a resposta em /status.")
+                await edit(updated or message, value, gate=service.gate, owner=owner, body=body)
     finally:
         if target and not asyncio.current_task().cancelling():
             balances = await after_turn(context, owner, target, worker)
-            if (automatic and not service.outbox.busy()
+            if (automatic and not service.outbox.pending(revision.thread_id)
                     and interaction is not None and context.bot_data.get("interaction") is interaction
                     and pin_target(context, owner) == target
                     and ((balances and 0 in balances[:2]) or uses_priority(service, owner, revision))):
@@ -369,10 +380,10 @@ async def send_selected(service, owner, row, revision, text, message, automatic,
                     current = context.user_data["link"]
                     if (current.thread_id, current.session, current.provider, current.stamp) != (
                             revision.thread_id, revision.session, revision.provider, revision.stamp):
-                        raise DesktopError("A conversa mudou. Use /refresh.")
+                        raise DesktopError(f"A conversa mudou. Use {command_ref('refresh')}.")
                     notice = await auto_switch(context, owner, current, interaction=interaction)
                 except DesktopError:
                     notice = None
                 if notice and context.bot_data.get("interaction") is interaction:
-                    await send_panel(context.bot, notice + "\n\nUse /refresh para continuar.", chat_id=owner,
+                    await send_panel(context.bot, notice + "\n\nPróxima mensagem · digite aqui para revisar.", chat_id=owner,
                                      protect_content=not copy_allowed(service.gate, owner))

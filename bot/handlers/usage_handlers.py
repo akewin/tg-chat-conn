@@ -7,6 +7,7 @@ import time
 from telegram import Update
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
+from core.command_names import command_ref
 from config import Config
 from core.usage_tracker import UsageTracker
 from bot.keyboards import main_menu_keyboard
@@ -29,7 +30,7 @@ def _account_identity(client):
     account = client.read_account().get("account") or {}
     email = account.get("email")
     if not isinstance(email, str) or not email:
-        raise ValueError("Não foi possível identificar a conta ChatGPT. Verifique /accounts.")
+        raise ValueError(f"Não foi possível identificar a conta ChatGPT. Verifique {command_ref('accounts')}.")
     return email.casefold()
 
 
@@ -101,7 +102,7 @@ async def banked_reset_callback(update, context, client):
     state = Config.load_state()
     attempt = state.get("reset_attempts", {}).get(attempt_id)
     if not attempt or attempt["user_id"] != update.effective_user.id:
-        await _reply(update, "Abra /bankedreset para consultar as renovações desta conta.", _reset_keyboard())
+        await _reply(update, f"Abra {command_ref('bankedreset')} para consultar as renovações desta conta.", _reset_keyboard())
         return
     from bot.handlers.auth_handlers import account_change_in_progress
     if account_change_in_progress:
@@ -111,7 +112,7 @@ async def banked_reset_callback(update, context, client):
     try:
         identity = await asyncio.to_thread(_account_identity, client)
         if identity != attempt["account"]:
-            await _reply(update, "A conta mudou. Abra /bankedreset para usar uma renovação da conta atual.", _reset_keyboard())
+            await _reply(update, f"A conta mudou. Abra {command_ref('bankedreset')} para usar uma renovação da conta atual.", _reset_keyboard())
             return
         outcome = attempt.get("outcome")
         if not outcome:

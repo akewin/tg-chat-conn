@@ -3,6 +3,7 @@
 import asyncio
 import time
 
+from core.command_names import command_ref, instructions
 from bot.conversation_accounts import track
 from core.account_desktop import AccountDesktop
 from core.conversation_release import (
@@ -36,7 +37,7 @@ def _assist_button(service, check):
     return "Trava persistente · liberar no PC", ("assist_pc", check)
 
 
-async def _result(update, context, panel, check):
+async def _result(update, context, panel, check, notice=""):
     service = context.bot_data["desktop"]
     owner = update.effective_user.id
     back = _back(check.view)
@@ -49,7 +50,7 @@ async def _result(update, context, panel, check):
             try:
                 current, name, _, _ = await service.history(owner, check.view.thread_id, previous=check.view)
             except DesktopError:
-                return await panel(update, context, CHANGED, [("Atualizar conversa", back)])
+                return await panel(update, context, instructions(CHANGED), [("Atualizar conversa", back)])
             if context.user_data.get("link") is not check.view or pin_target(context, owner) != target:
                 return
             context.user_data.update(link=current, active_name=name)
@@ -57,7 +58,7 @@ async def _result(update, context, panel, check):
             if context.user_data.get("link") is not current:
                 return
             if current.availability != "available" or current.turn_id != check.view.turn_id:
-                return await panel(update, context, CHANGED, [("Atualizar conversa", back)])
+                return await panel(update, context, instructions(CHANGED), [("Atualizar conversa", back)])
         return await panel(update, context,
                            f"🟢 Disponível\n{_label(service, check, owner)}\n\n"
                            "O ID, o último turno e o arquivo da conversa continuam iguais. "
@@ -69,7 +70,7 @@ async def _result(update, context, panel, check):
                 f"🔒 Em uso no PC\n{_label(service, check, owner)}\n\n"
                 "O Codex ainda mantém a conversa carregada. Confira no PC se há tarefas ou terminais "
                 "em execução. Feche apenas a aba dessa conversa, se houver. "
-                f"Trocar de conversa pode manter a trava. {tip}",
+                f"Trocar de conversa pode manter a trava. {tip}{notice}",
                 [("Verificar novamente", ("check_pc", check)), _assist_button(service, check),
                  ("Voltar à conversa", back)])
 
@@ -93,6 +94,16 @@ async def _watch(update, context, check, panel, waiting):
         if not current():
             return
         result = await check_release(service, owner, check.view, check)
+        notice = ""
+        if result.locked and service.route and current():
+            from bot.release_watch import automatic
+            from bot.selection import snapshot
+            from core.lock_diagnostics import diagnosis
+            detail = await diagnosis(check.view.thread_id, check.view.status)
+            if not current() or not service.route or check.view.stamp != (service.route.tag, service.session):
+                return
+            saved = snapshot(service, owner, check.scope, check.view)
+            notice = "\n\n" + detail + "\n" + automatic(service, owner, saved)
     except Exception as exc:
         if current():
             reason = str(exc) if isinstance(exc, DesktopError) else UNKNOWN
@@ -100,7 +111,7 @@ async def _watch(update, context, check, panel, waiting):
                         [("Atualizar conversa", _back(check.view)), ("Conversas", ("list", None))])
         return
     if current():
-        await _result(update, context, panel, result)
+        await _result(update, context, panel, result, notice)
 
 
 async def handle_release(update, context, action, args, panel):
@@ -113,7 +124,7 @@ async def handle_release(update, context, action, args, panel):
     view = previous.view if previous else args[0]
     if (not isinstance(service, AccountDesktop) or context.user_data.get("link") is not view
             or context.user_data.get("selected") != view.thread_id):
-        raise DesktopError(CHANGED)
+        raise DesktopError(instructions(CHANGED))
 
     def validate_timeout():
         if action == "confirm_pc" and time.monotonic() > args[1]:
@@ -141,8 +152,17 @@ async def handle_release(update, context, action, args, panel):
         validate_timeout()
     except DesktopError as exc:
         if action == "restore_pc":
-            return await panel(update, context, str(exc) + "\nSe continuar arquivada, restaure pelo PC antes de usar /chats.",
+            return await panel(update, context, str(exc) + f"\nSe continuar arquivada, restaure pelo PC antes de usar {command_ref('chats')}.",
                                [("Conversas", ("list", None))])
+        from core.conversation_release import ACTIVE, LINKED
+        if service.route and str(exc) in (instructions(ACTIVE), LINKED):
+            from bot.release_watch import automatic
+            from bot.selection import snapshot
+            from core.lock_diagnostics import diagnosis
+            detail = str(exc) + "\n\n" + await diagnosis(view.thread_id, view.status)
+            saved = snapshot(service, owner, scope_for(service.gate, owner), view)
+            return await panel(update, context, detail + "\n\nNão arquive a conversa.\n" +
+                               automatic(service, owner, saved), [("Atualizar conversa", _back(view))])
         return await panel(update, context, "Verificação interrompida.\n" + str(exc),
                            [("Atualizar conversa", _back(view)), ("Conversas", ("list", None))])
     if not check.locked or action == "check_pc":
@@ -151,11 +171,12 @@ async def handle_release(update, context, action, args, panel):
         return await panel(update, context,
                            f"🔓 Liberar conversa do PC?\n{_label(service, check, owner)}\n\n"
                            "Vou acompanhar a trava por até 2 minutos e conferir o histórico original. "
-                           "Se o PC mantiver a conversa aberta, você precisará liberá-la por lá. "
+                           "Se continuar ocupada, tentarei manter o aviso com a retomada automática habilitada. "
                            "Nenhuma tarefa será interrompida ou mensagem enviada à conversa.\n\n"
                            "Confirme em até 60 segundos.",
                            [("Confirmar e acompanhar", ("confirm_pc", check, time.monotonic() + CONFIRM_SECONDS)),
-                            *([_assist_button(service, check)] if service.route else []),
+                            *([("🔔 Avisar quando livre", ("notify_pc", view)),
+                               _assist_button(service, check)] if service.route else []),
                             ("Cancelar", _back(view))])
     await panel(update, context,
                 f"🔒 Aguardando liberação pelo PC\n{_label(service, check, owner)}\n\n"

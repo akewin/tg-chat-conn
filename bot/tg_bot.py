@@ -2,7 +2,9 @@
 
 import asyncio
 import logging
-from telegram import Update, BotCommand
+from telegram import Update
+from bot.i18n import ISOLATED_COMMANDS, aliases, help_text, select_isolated_language
+from bot.language import isolated_language
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -39,22 +41,15 @@ logger = logging.getLogger(__name__)
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Exibe a ajuda."""
-    text = (
-        "📖 **Codex no Telegram**\n\n"
-        "Envie textos, fotos e áudios e toque em Enviar tudo.\n\n"
-        "• `/new [pedido]` — Nova conversa no projeto atual\n"
-        "• `/chats` ou `/resume [id]` — Abrir conversa\n"
-        "• `/stop` — Parar tarefa\n"
-        "• `/draft` ou `/send` — Ver rascunho\n"
-        "• `/queue <pedido>` — Adicionar à fila\n"
-        "• `/steer <instrução>` — Orientar tarefa em andamento\n"
-        "• `/model` — Modelo e raciocínio\n"
-        "• `/accounts` — Entrar com ChatGPT ou trocar conta\n"
-        "• `/projects` ou `/cd <caminho>` — Escolher projeto\n"
-        "• `/usage` — Uso e limites\n"
-        "• `/bankedreset` — Renovações guardadas"
-    )
-    await update.message.reply_text(text, parse_mode="Markdown")
+    from core.access_key import AccessGate
+    from core.telegram_settings import copy_allowed
+    owner = update.effective_user.id
+    gate = AccessGate()
+    lang = select_isolated_language(gate, owner, update.effective_user)
+    from bot.desktop_ui import styled
+    text = help_text(ISOLATED_COMMANDS, lang)
+    await update.message.reply_text(text, protect_content=not copy_allowed(gate, owner), **styled(text))
+
 
 def build_application(token: str, app_server_client: CodexAppServerClient) -> Application:
     """Monta e configura o bot do Telegram."""
@@ -82,29 +77,29 @@ def build_application(token: str, app_server_client: CodexAppServerClient) -> Ap
     from bot.handlers.composer import composer_callback, send_command
 
     # --- Registra comandos ---
-    app.add_handler(CommandHandler("start", start_command))
-    app.add_handler(CommandHandler("help", help_command))
-    app.add_handler(CommandHandler("login", login_command))
-    app.add_handler(CommandHandler("cancel_login", cancel_login_command))
-    app.add_handler(CommandHandler("accounts", accounts_command))
-    app.add_handler(CommandHandler("projects", projects_command))
-    app.add_handler(CommandHandler("cd", cd_command))
-    app.add_handler(CommandHandler("new", lambda u, c: new_chat_command(u, c, app_server_client), block=False))
-    app.add_handler(CommandHandler("resume", lambda u, c: resume_chat_command(u, c, app_server_client)))
-    app.add_handler(CommandHandler("chats", lambda u, c: resume_chat_command(u, c, app_server_client)))
-    app.add_handler(CommandHandler("sessions", lambda u, c: resume_chat_command(u, c, app_server_client)))
-    app.add_handler(CommandHandler("model", lambda u, c: model_command(u, c, app_server_client), block=False))
-    app.add_handler(CommandHandler("queue", queue_command))
-    app.add_handler(CommandHandler("send", lambda u, c: send_command(u, c, app_server_client)))
-    app.add_handler(CommandHandler("draft", lambda u, c: send_command(u, c, app_server_client)))
-    app.add_handler(CommandHandler("voice", lambda u, c: send_command(u, c, app_server_client)))
-    app.add_handler(CommandHandler("steer", lambda u, c: steer_command(u, c, app_server_client)))
-    app.add_handler(CommandHandler("active", lambda u, c: list_active_chats_command(u, c, app_server_client), block=False))
-    app.add_handler(CommandHandler("stop", lambda u, c: stop_task_command(u, c, app_server_client)))
-    app.add_handler(CommandHandler("cancel", lambda u, c: stop_task_command(u, c, app_server_client)))
-    app.add_handler(CommandHandler("usage", lambda u, c: usage_command(u, c, app_server_client), block=False))
-    app.add_handler(CommandHandler("quota", lambda u, c: usage_command(u, c, app_server_client), block=False))
-    app.add_handler(CommandHandler("bankedreset", lambda u, c: banked_reset_command(u, c, app_server_client), block=False))
+    app.add_handler(CommandHandler(aliases("start", "menu"), start_command))
+    app.add_handler(CommandHandler(aliases("language"), isolated_language))
+    app.add_handler(CommandHandler(aliases("help"), help_command))
+    app.add_handler(CommandHandler(aliases("login"), login_command))
+    app.add_handler(CommandHandler(aliases("cancel_login"), cancel_login_command))
+    app.add_handler(CommandHandler(aliases("accounts"), accounts_command))
+    app.add_handler(CommandHandler(aliases("projects"), projects_command))
+    app.add_handler(CommandHandler(aliases("cd"), cd_command))
+    app.add_handler(CommandHandler(aliases("new"), lambda u, c: new_chat_command(u, c, app_server_client), block=False))
+    app.add_handler(CommandHandler(aliases("resume"), lambda u, c: resume_chat_command(u, c, app_server_client)))
+    app.add_handler(CommandHandler(aliases("chats"), lambda u, c: resume_chat_command(u, c, app_server_client)))
+    app.add_handler(CommandHandler(aliases("sessions"), lambda u, c: resume_chat_command(u, c, app_server_client)))
+    app.add_handler(CommandHandler(aliases("model"), lambda u, c: model_command(u, c, app_server_client), block=False))
+    app.add_handler(CommandHandler(aliases("queue"), queue_command))
+    app.add_handler(CommandHandler(aliases("send"), lambda u, c: send_command(u, c, app_server_client)))
+    app.add_handler(CommandHandler(aliases("draft"), lambda u, c: send_command(u, c, app_server_client)))
+    app.add_handler(CommandHandler(aliases("voice"), lambda u, c: send_command(u, c, app_server_client)))
+    app.add_handler(CommandHandler(aliases("steer"), lambda u, c: steer_command(u, c, app_server_client)))
+    app.add_handler(CommandHandler(aliases("active"), lambda u, c: list_active_chats_command(u, c, app_server_client), block=False))
+    app.add_handler(CommandHandler(aliases("stop"), lambda u, c: stop_task_command(u, c, app_server_client)))
+    app.add_handler(CommandHandler(aliases("cancel"), lambda u, c: stop_task_command(u, c, app_server_client)))
+    app.add_handler(CommandHandler(aliases("usage"), lambda u, c: usage_command(u, c, app_server_client), block=False))
+    app.add_handler(CommandHandler(aliases("bankedreset"), lambda u, c: banked_reset_command(u, c, app_server_client), block=False))
 
     # --- Registra callbacks ---
     app.add_handler(CallbackQueryHandler(lambda u, c: banked_reset_callback(u, c, app_server_client), pattern=r"^banked:", block=False))
@@ -139,30 +134,7 @@ def build_application(token: str, app_server_client: CodexAppServerClient) -> Ap
 
 async def set_bot_commands(application) -> None:
     """Registra as descrições dos comandos no Telegram."""
-    commands = [
-        BotCommand("start", "Menu e status"),
-        BotCommand("draft", "Ver texto, fotos e áudios antes de enviar"),
-        BotCommand("send", "Abrir rascunho para enviar tudo junto"),
-        BotCommand("voice", "Enviar áudio ao Codex"),
-        BotCommand("id", "Consultar meu ID para parear no PC"),
-        BotCommand("lock", "Revogar pareamento no computador"),
-        BotCommand("new", "Criar conversa ou tarefa"),
-        BotCommand("resume", "Retomar conversa"),
-        BotCommand("chats", "Ver conversas"),
-        BotCommand("stop", "Parar tarefa atual"),
-        BotCommand("active", "Trocar de conversa"),
-        BotCommand("model", "Escolher modelo da conversa"),
-        BotCommand("queue", "Adicionar mensagem à fila"),
-        BotCommand("steer", "Orientar tarefa em andamento"),
-        BotCommand("accounts", "Login por link e contas salvas"),
-        BotCommand("login", "Gerar novo link de login ChatGPT"),
-        BotCommand("cancel_login", "Cancelar o login em andamento"),
-        BotCommand("projects", "Escolher projeto"),
-        BotCommand("cd", "Trocar pasta"),
-        BotCommand("usage", "Ver uso e limites"),
-        BotCommand("bankedreset", "Consultar e usar uma renovação guardada"),
-        BotCommand("help", "Ajuda"),
-    ]
+    commands = ISOLATED_COMMANDS
     from bot.private_menu import register_private
     from core.access_key import AccessGate
     application.bot_data["private_commands"] = commands

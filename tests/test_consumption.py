@@ -2,12 +2,16 @@
 from datetime import datetime
 import time
 import unittest
+from unittest.mock import patch
+
+from bot.limit_cards import limit_card
+from core.limit_display import availability
 
 import test_desktop_menu as menu
 from bot.desktop_alerts import Alerts
 from core.consumption import FORMAT, configure, current, estimate, observed, parse
 from core.desktop_rpc import DesktopError
-from core.usage_profiles import list_accounts, read_catalog, write_catalog
+from core.usage_profiles import account_emails, list_accounts, read_catalog, write_catalog
 
 
 class Consumption(unittest.IsolatedAsyncioTestCase):
@@ -102,6 +106,109 @@ class Consumption(unittest.IsolatedAsyncioTestCase):
         await self.enter()
         await self.command("novo")
         self.assertEqual(self.service.route.number, 3)
+
+    def fixed(self):
+        now = int(time.time())
+        date = datetime.fromtimestamp(now + 120).strftime(FORMAT)
+        plan = configure(*self.args, self.row, None, "fixed", date)
+        return now, plan, self.b.data["rateLimitsByLimitId"]["codex"]
+
+    async def test_overdue_until_weekly_zero_even_when_five_hours_exhausted(self):
+        now, plan, bucket = self.fixed()
+        due = plan[1]
+        bucket["primary"]["usedPercent"] = 95
+        bucket["secondary"]["usedPercent"] = 100
+        def read(t):
+            return observed(*self.args, self.row.tag, self.b.data, t)
+        self.assertFalse(read(now).overdue)
+        with patch("time.time", return_value=due):
+            self.assertEqual(current(*self.args, self.row.tag), plan)
+            blocked = read(due)
+            self.assertTrue(blocked.overdue)
+            self.assertFalse(blocked.eligible)
+            for text in (blocked.text, blocked.compact, limit_card(blocked, due, compact=True)):
+                self.assertIn("Prazo vencido", text)
+                self.assertIn("5%", text)
+            self.assertIn(datetime.fromtimestamp(due).strftime("%d/%m %H:%M"), limit_card(blocked, due))
+            bucket["secondary"]["usedPercent"] = 6
+            bucket["primary"]["usedPercent"] = 97
+            ready = read(due + 1)
+            self.assertTrue(ready.eligible)
+            self.assertEqual(ready.target, due)
+            competing = availability(self.b.data, due + 1, target=due + 2, hours_full=168)
+            self.assertLess(ready.priority, competing.priority)
+            self.assertGreater(blocked.priority, competing.priority)
+            self.b.data["ordinaryUsageAllowed"] = False
+            self.assertFalse(read(due + 2).eligible)
+            bucket["primary"]["usedPercent"] = 100
+            self.assertFalse(read(due + 3).overdue)
+            self.assertIsNone(current(*self.args, self.row.tag))
+
+    async def test_distinct_risk_and_overdue_alerts_across_restarts(self):
+        now, plan, _ = self.fixed()
+        notices = []
+        self.data["capacity_notice"] = notices.append
+        for t in (now, plan[1], plan[1] + 5):
+            with patch("time.time", return_value=t):
+                monitor = self.data["alerts"] = Alerts(self.ctx.application)
+                await monitor.quotas(42, self.scope)
+                await monitor.deliver(42, self.scope)
+        self.assertEqual(self.bot.send_message.await_count, 2)
+        self.assertEqual(len(notices), 2)
+        self.assertTrue(notices[0].startswith("SURPLUS|"))
+        self.assertEqual(notices[1], "OVERDUE|2500")
+        first, second = self.bot.send_message.await_args_list
+        self.assertIn("Risco", first.kwargs["text"])
+        self.assertIn("Prazo de consumo vencido", second.kwargs["text"])
+        self.assertIn("25%", second.kwargs["text"])
+        self.assertEqual(second.kwargs["chat_id"], 42)
+        self.b.start_turn.assert_not_called()
+
+    async def test_overdue_five_hour_block_alert_and_cache_boundary(self):
+        now, plan, bucket = self.fixed()
+        bucket["secondary"]["usedPercent"] = 100
+        cache, limits = {}, {}
+        async def panel(t):
+            with patch("time.time", return_value=t):
+                await account_emails(*self.args, self.accounts, {self.row.tag},
+                                     limits=limits, display_cache=cache)
+                return limits[self.row.tag]
+        self.assertFalse((await panel(plan[1] - 1)).overdue)
+        refreshed = await panel(plan[1])
+        self.assertTrue(refreshed.overdue)
+        self.assertIs(await panel(plan[1] + 1), refreshed)
+        with patch("time.time", return_value=plan[1] + 2):
+            monitor = self.data["alerts"] = Alerts(self.ctx.application)
+            await monitor.quotas(42, self.scope)
+            await monitor.deliver(42, self.scope)
+            self.assertIn("Aguarde a renovação das 5h", self.bot.send_message.await_args.kwargs["text"])
+
+    async def test_legacy_recovery_requires_exact_date_same_account_and_cycle(self):
+        now, plan, bucket = self.fixed()
+        observed(*self.args, self.row.tag, self.b.data, now)
+        date = datetime.fromtimestamp(plan[1]).strftime(FORMAT)
+        with patch("time.time", return_value=plan[1] + 950):
+            # Simula o estado assinado de versões que descartavam a data.
+            configure(*self.args, self.row, plan, "off", "")
+            status = observed(*self.args, self.row.tag, self.b.data, time.time())
+            self.assertFalse(status.overdue)
+            with self.assertRaises(DesktopError):
+                configure(*self.args, self.accounts[0], None, "fixed", date)
+            with self.assertRaises(DesktopError):
+                configure(*self.args, self.row, None, "fixed", datetime.fromtimestamp(now).strftime(FORMAT))
+            self.assertEqual(configure(*self.args, self.row, None, "fixed", date), plan)
+            self.assertTrue(observed(*self.args, self.row.tag, self.b.data, time.time()).overdue)
+            configure(*self.args, self.row, plan, "off", "")
+            self.assertIsNone(current(*self.args, self.row.tag))
+        with patch("time.time", return_value=bucket["primary"]["resetsAt"]):
+            with self.assertRaises(DesktopError):
+                configure(*self.args, self.row, None, "fixed", date)
+
+    async def test_overdue_expires_at_weekly_boundary_without_new_sample(self):
+        now, plan, bucket = self.fixed()
+        observed(*self.args, self.row.tag, self.b.data, now)
+        with patch("time.time", return_value=bucket["primary"]["resetsAt"]):
+            self.assertIsNone(current(*self.args, self.row.tag))
 
     async def test_fixed_and_recurring(self):
         now = int(time.time())

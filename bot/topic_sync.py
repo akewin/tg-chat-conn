@@ -8,6 +8,8 @@ from types import SimpleNamespace
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationHandlerStop, TypeHandler
 
+from bot.i18n import background_language
+from core.command_names import command_ref, instructions
 from bot.desktop_ui import send_panel
 from bot.forum import title_forum, title_hash, STALE
 from bot.selection import account_proof, snapshot
@@ -32,10 +34,10 @@ def detached(group, number):
 def configure(forum, owner, key, mode, service, *, reverse=None):
     group = forum.binding(owner, key)
     if group.get("migration") or group.get("plain") or mode not in MODES:
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     if reverse is not None:
         if reverse not in MODES or not service:
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         group = dict(group, reverse=reverse)
     proof = group.get("sync_account")
     if mode != "manual" or service is not None:
@@ -43,7 +45,7 @@ def configure(forum, owner, key, mode, service, *, reverse=None):
             raise DesktopError("Ative a retomada em Permissões.")
         proof = snapshot(service, owner, forum.scope, None)
         if not service.route or not proof:
-            raise DesktopError("Escolha uma conta autorizada em /accounts.")
+            raise DesktopError(f"Escolha uma conta autorizada em {command_ref('accounts')}.")
     if group.get("job") and proof != group.get("sync_account"):
         raise DesktopError("Conclua ou cancele a importação antes de trocar a conta padrão.")
     forum.offers.clear()
@@ -57,7 +59,7 @@ async def preview(forum, owner, service, tids):
     group = forum.load(owner)
     linked = {r["saved"]["thread_id"] for r in group["topics"].values()}
     if linked.intersection(tids) or (group.get("plain") and (linked or len(tids) != 1)):
-        raise DesktopError("Confira os vínculos existentes em /topicos.")
+        raise DesktopError(f"Confira os vínculos existentes em {command_ref('topics')}.")
     result = []
     for tid in tids:
         view, name, _, _ = await service.history(owner, tid, structured=True)
@@ -74,7 +76,7 @@ async def apply_batch(forum, owner, service, key, rows):
         except Exception as exc:
             logger.warning("Vínculo interrompido (%s)", type(exc).__name__)
             results.append(f"⚠️ {title} · vínculo não confirmado. Confira o grupo antes de repetir. "
-                           "Se o tópico já existir, use /vincular nele. Lote interrompido.")
+                           f"Se o tópico já existir, use {command_ref('link')} nele. Lote interrompido.")
             break
         results.append(result.splitlines()[0])
     return "\n".join(results)
@@ -86,7 +88,7 @@ async def isolated(forum, owner, proof):
     if proof:
         routes = [r for r in routes if account_proof(service, owner, forum.scope, r) == proof["account"]]
     if not routes:
-        raise DesktopError("Confira a conta de sincronização em /topicos.")
+        raise DesktopError(f"Confira a conta de sincronização em {command_ref('topics')}.")
     await service.choose(owner, routes[0])
     if proof and snapshot(service, owner, forum.scope, None) != proof:
         raise DesktopError("Sessão alterada. Configure a sincronização novamente.")
@@ -142,7 +144,7 @@ async def scan(forum, owner):
     if conflict(group, title_hash(title)):
         forum.save(owner, dict(group, seen=[*group.get("seen", []), tid]))
         await forum.private(owner, f"🗂 {forum.group_name}\n💬 {title}\n\nJá existe um tópico livre com esse título. "
-                            "Confira o grupo e use /vincular dentro dele.")
+                            f"Confira o grupo e use {command_ref('link')} dentro dele.")
         return
     updated = dict(group, seen=[*group.get("seen", []), tid])
     info = f"{service.project.name} · 🗂 {forum.group_name}\n{title}\n👤 {service.route.title}"
@@ -182,9 +184,9 @@ async def respond(root, owner, data):
         service = await isolated(forum, owner, dict(saved, thread_id=None, tree=None))
         batch = await preview(forum, owner, service, [saved["thread_id"]])
         if batch[0][0] != saved or title_hash(batch[0][1]) != proposal["title"]:
-            raise DesktopError(STALE)
+            raise DesktopError(instructions(STALE))
         return await apply_batch(forum, owner, service, group["key"], batch)
-    raise DesktopError("Sugestão encerrada. Pesquise a conversa em /topicos.")
+    raise DesktopError(f"Sugestão encerrada. Pesquise a conversa em {command_ref('topics')}.")
 
 
 class Tick:
@@ -205,6 +207,7 @@ def schedule(app, root):
                 return
             root.load(owner)
             prefs = preferences(root.gate, owner, root.scope)
+            background_language(root.gate, root.scope, prefs)
             if prefs.get("exclusive_renames"):
                 from bot.exclusive import sync_names
                 await sync_names(root, owner, state=app.user_data.get(owner), pin=app.bot_data.get("active_pin"))

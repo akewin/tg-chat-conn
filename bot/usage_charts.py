@@ -2,6 +2,7 @@
 import asyncio
 from datetime import datetime
 
+from core.command_names import command_ref
 from bot.desktop_ui import HOME, PRIVACY
 from core.conversation_routes import project_key
 from core.desktop_rpc import DesktopError
@@ -24,7 +25,7 @@ async def charts(update, context, panel, action="open", scope=None, mode=0, tag=
     match = match_stats(gate, owner, scope, key)
     if action in ("match", "confirm_match"):
         if not include or tag != key or mode != match:
-            raise DesktopError("A cobertura mudou. Abra /consumo novamente.")
+            raise DesktopError(f"A cobertura mudou. Abra {command_ref('consumption')} novamente.")
         if action == "match":
             return await panel(update, context,
                 "📊 Atribuição sem títulos · " + service.project.name +
@@ -39,7 +40,7 @@ async def charts(update, context, panel, action="open", scope=None, mode=0, tag=
                            [("📊 Gerar gráfico", ("charts",)), HOME])
     if action in ("coverage", "confirm_coverage"):
         if tag != key or mode != include:
-            raise DesktopError("O projeto ou a cobertura mudou. Abra /consumo.")
+            raise DesktopError(f"O projeto ou a cobertura mudou. Abra {command_ref('consumption')}.")
         if action == "coverage":
             return await panel(update, context,
                 "📊 Cobertura do projeto · " + service.project.name +
@@ -56,7 +57,7 @@ async def charts(update, context, panel, action="open", scope=None, mode=0, tag=
     labels = {"all": "Todas as contas", **accounts(gate, owner, scope), "unknown": "Sem atribuição"}
     context.user_data.pop("target", None)
     if tag not in labels:
-        raise DesktopError("Conta alterada. Abra /consumo.")
+        raise DesktopError(f"Conta alterada. Abra {command_ref('consumption')}.")
     if action == "filter":
         items = list(labels.items())
         buttons = [(name, ("chart", "open", scope, mode, code, days))
@@ -79,7 +80,7 @@ async def charts(update, context, panel, action="open", scope=None, mode=0, tag=
     if (gate.paired_user_id() != owner or project_key(service.project) != key
             or list_accounts(gate, owner, scope) != roster or include != anonymous_stats(gate, owner, scope, key)
             or match != match_stats(gate, owner, scope, key)):
-        raise DesktopError("Permissões alteradas. Abra /consumo novamente.")
+        raise DesktopError(f"Permissões alteradas. Abra {command_ref('consumption')} novamente.")
     protect = not copy_allowed(gate, owner)
     period = "90 dias" if mode == 12 else "semana atual e anterior" if mode == 3 else f"{days} dias"
     caption = f"📊 {MODES[mode]} · {labels[tag]} · {period}\n#consumo"

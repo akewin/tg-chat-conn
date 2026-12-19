@@ -1,6 +1,7 @@
 """Seleção de tópicos no privado. Toda confirmação é descartável."""
 import time
 
+from core.command_names import command_ref, instructions
 from bot.desktop_panels import panel, PAGE_TTL
 from bot.forum import TOPICS, STALE, title_forum
 from bot.selection import snapshot
@@ -28,7 +29,7 @@ async def picker(forum, update, context, action, key, *args):
         from bot.topic_sync import isolated
         service = await isolated(forum, owner, group["sync_account"])
     if not service.route:
-        raise DesktopError("Escolha uma conta autorizada em /accounts.")
+        raise DesktopError(f"Escolha uma conta autorizada em {command_ref('accounts')}.")
     proof = snapshot(service, owner, forum.scope, None)
     target += "\n👤 " + service.route.title
     if action == "topics_pick_config":
@@ -44,7 +45,7 @@ async def picker(forum, update, context, action, key, *args):
         return await panel(update, context, f"{heading}\n\n{target}\n\nDigite parte do título ou toque em Listar recentes.\n\n{hint}",
                            [("🕓 Listar recentes", ("topics_pick_query", key, proof, "")), TOPICS])
     if args[0] != proof:
-        raise DesktopError(STALE)
+        raise DesktopError(instructions(STALE))
     if action == "topics_pick_set":
         configure(forum, owner, key, args[1], service)
         return await panel(update, context, "✅ " + MODES[args[1]] + "\n" + target, [TOPICS])

@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 
+from core.command_names import command_ref
 from core.consumption import observed
 from core.limit_display import Availability, availability, format_limits, order_key
 from core.desktop_profiles import login, workspace_label
@@ -51,7 +52,7 @@ async def collect_usage(gate, owner, scope, *, desktop=connect, isolated=profile
         tasks.append(read())  # O proxy pode atender no máximo um espaço autorizado.
     await asyncio.gather(*tasks)
     if accounts != list_accounts(gate, owner, scope, root):
-        raise DesktopError("A lista de contas mudou. Consulte /usage novamente.")
+        raise DesktopError(f"A lista de contas mudou. Consulte {command_ref('usage')} novamente.")
     blocks = []
     for index, account in enumerate(accounts, 1):
         kind, details = results.get(account.tag, (None, "Conecte este espaço no PC para consultar."))

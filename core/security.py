@@ -5,11 +5,13 @@ import time
 from contextlib import closing
 from datetime import datetime
 
+from core.command_names import command_ref
 from config import DATA_DIR
 from core.desktop_rpc import DesktopError
 
 LEVELS = ("Padrão", "Protegido", "Restrito")
-EVENTS = {"tool_read": "Projeto · consulta", "tool_approved": "Edição autorizada no privado",
+EVENTS = {"cycles": "Ciclos · configuração alterada", "cycle_attempt": "Ciclos · tentativa reservada",
+          "tool_read": "Projeto · consulta", "tool_approved": "Edição autorizada no privado",
           "tool_write": "Projeto · edição gravada", "tool_denied": "Projeto · operação recusada ou falha",
           "tool_local": "Comando autorizado no PC", "tool_failed": "Comando · falha", "tool_done": "Comando · concluído",
           "mode0": "Projeto · Conversa", "mode1": "PC · Análise autorizada", "mode2": "PC · Desenvolvimento autorizado",
@@ -88,7 +90,7 @@ class Policy:
                  "\nCópia e prévias seguem suas permissões.")
         if self.audit:
             text += "\n\n🖥 No Windows, abra Segurança para consultar acessos, bloquear ou alterar o nível."
-        text += "\n\n⚠️ /lock revoga o pareamento. Para voltar, será preciso parear no PC."
+        text += f"\n\n⚠️ {command_ref('lock')} revoga o pareamento. Para voltar, será preciso parear no PC."
         return text
 
 

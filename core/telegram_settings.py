@@ -6,6 +6,7 @@ import re
 import unicodedata
 from uuid import uuid4
 
+from core.command_names import command_ref
 from core import security
 from core.desktop_rpc import DesktopError
 from core.usage_profiles import catalog_path, list_accounts, scope_for, verify_scope
@@ -42,6 +43,8 @@ def preferences(gate, owner, scope):
         record = json.loads(path.read_text(encoding="utf-8"))
         values = record["values"]
         if not hmac.compare_digest(record["proof"], _proof(gate, owner, scope, values)):
+            raise DesktopError(_INVALID)
+        if values.get("language", "auto") not in ("auto", "pt", "en"):
             raise DesktopError(_INVALID)
         pin = values["pin"]
         if pin is not None and (type(pin) is not int or pin <= 0):
@@ -110,6 +113,52 @@ def _save(gate, owner, scope, values):
         tmp.unlink(missing_ok=True)
 
 
+def isolated_epoch(gate, owner):
+    try:
+        return gate.isolated_menu_proof(owner, "epoch")
+    except ValueError:
+        raise DesktopError(_INVALID) from None
+
+
+def isolated_language(gate, owner, epoch, value=None):
+    """Guardar apenas a assinatura da escolha, separada das permissões do Desktop."""
+    if isolated_epoch(gate, owner) != epoch:
+        raise DesktopError(_INVALID)
+    path = gate.path.with_suffix(".language")
+    if path.is_symlink():
+        raise DesktopError(_INVALID)
+    try:
+        if value is None:
+            if path.is_file() and path.stat().st_size == 64:
+                saved = path.read_bytes()
+                for code in ("pt", "en"):
+                    if hmac.compare_digest(saved, gate.isolated_menu_proof(owner, code).encode("ascii")):
+                        return code
+            return "auto"
+        if value not in ("pt", "en", "auto"):
+            raise DesktopError(_INVALID)
+        tmp = path.with_suffix("." + uuid4().hex + ".tmp")
+        try:
+            with tmp.open("x", encoding="ascii") as output:
+                output.write(gate.isolated_menu_proof(owner, value))
+            if isolated_epoch(gate, owner) != epoch:
+                raise DesktopError(_INVALID)
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return value
+    except (ValueError, OSError):
+        raise DesktopError(_INVALID) from None
+
+
+def set_language(gate, owner, scope, value):
+    if value not in ("auto", "pt", "en"):
+        raise DesktopError("Idioma inválido.")
+    settings = preferences(gate, owner, scope)
+    settings["language"] = value
+    _save(gate, owner, scope, settings)
+
+
 def names(gate, owner):
     try:
         return preferences(gate, owner, scope_for(gate, owner))["names"]
@@ -123,13 +172,13 @@ def registered_name(gate, owner, scope, tag):
     for number, row in enumerate(list_accounts(gate, owner, scope), 1):
         if row.tag == tag:
             return labels.get(tag, f"Conta {number}")
-    raise DesktopError("A conta mudou. Confira /accounts.")
+    raise DesktopError(f"A conta mudou. Confira {command_ref('accounts')}.")
 
 
 def rename(gate, owner, scope, expected, text):
     values = preferences(gate, owner, scope)
     if expected not in list_accounts(gate, owner, scope):
-        raise DesktopError("A conta mudou. Confira /accounts.")
+        raise DesktopError(f"A conta mudou. Confira {command_ref('accounts')}.")
     labels = values["names"]
     if text is None:
         labels.pop(expected.tag, None)
@@ -225,6 +274,7 @@ def save_selection(gate, owner, scope, selection, *, enabled=None):
         values["auto_restore"] = enabled
         if not enabled:
             values.pop("priority_threads", None)
+            values.pop("release_watches", None)
             for group in forums(values).values():
                 group["topics"] = {}
                 for k in ("sync", "sync_account", "seen", "suggestions", "since", "reverse", "job", "origins", "uncertain"):
@@ -269,7 +319,7 @@ def reserve_exclusive(gate, owner, route, tid):
 def priority_thread(gate, owner, scope, project, saved, enabled=None):
     """Chave independente da conta, vinculada ao projeto, ID e árvore do privado."""
     if not saved or not saved.get("thread_id") or not saved.get("tree"):
-        raise DesktopError("Reabra a conversa em /chats.")
+        raise DesktopError(f"Reabra a conversa em {command_ref('chats')}.")
     key = gate.usage_catalog_proof(owner, "priority:v1:" + scope, [project, saved["thread_id"], saved["tree"]])
     values = preferences(gate, owner, scope)
     if saved["thread_id"] in values.get("exclusive_chats", {}).values():
@@ -299,7 +349,7 @@ def set_switch(gate, owner, scope, project, enabled):
     values = preferences(gate, owner, scope)
     projects = set(values.get("auto_switch", ()))
     if type(enabled) is not bool or (project in projects) == enabled or not re.fullmatch("[a-f0-9]{64}", project):
-        raise DesktopError("Permissão alterada. Abra /accounts novamente.")
+        raise DesktopError(f"Permissão alterada. Abra {command_ref('accounts')} novamente.")
     if enabled:
         projects.add(project)
     else:
@@ -341,6 +391,20 @@ def set_alerts(gate, owner, scope, enabled):
     _save(gate, owner, scope, values)
 
 
+def save_watch(gate, owner, scope, key, previous, watch):
+    values = preferences(gate, owner, scope)
+    watches = values.setdefault("release_watches", {})
+    if not values.get("auto_restore", True):
+        raise DesktopError("Ative a retomada em Permissões no privado antes de acompanhar.")
+    if watches.get(key) != previous:
+        raise DesktopError(f"O acompanhamento mudou. Use {command_ref('refresh')}.")
+    if watch is None:
+        watches.pop(key, None)
+    else:
+        watches[key] = watch
+    _save(gate, owner, scope, values)
+
+
 def forums(values):
     """Conserve o primeiro vínculo de versões anteriores e rejeite IDs ambíguos."""
     groups = {}
@@ -378,6 +442,19 @@ def save_forum(gate, owner, scope, forum, *, chat=None, expected=None, source=No
         if forum["chat"] != chat:
             raise DesktopError(_INVALID)
         stored = dict(forum)
+        # Mudar apenas o executor invalida painéis, mas preserva o aviso
+        # já solicitado para a mesma conversa, sessão, conta e grupo.
+        if old and old["key"] == forum["key"]:
+            for item in values.get("release_watches", {}).values():
+                if item.get("chat") != chat or item.get("group") != forum["key"]:
+                    continue
+                number = str(item["topic"])
+                previous = old["topics"].get(number)
+                new = forum["topics"].get(number)
+                if (previous and new and previous.get("desktop_mode") != new.get("desktop_mode")
+                        and previous["version"] == item["version"]
+                        and item["saved"] == previous["saved"] == new["saved"]):
+                    item["version"] = new["version"]
         if not values.get("auto_restore", True):
             stored["topics"] = {}
             for k in ("sync", "sync_account", "seen", "suggestions", "since", "reverse", "job", "origins", "uncertain"):

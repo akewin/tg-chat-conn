@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from telegram.error import RetryAfter
 from bot.desktop import receive_reply
 from bot.desktop_ui import styled
-from bot.live_progress import frame, follow, refresh
+from bot.live_progress import frame, follow, receipt, refresh
 from bot.telegram_rich import content
 from core import security
 from core.conversation_rpc import ConversationRPC
@@ -32,7 +32,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.meter = Meter("client", "chat", ("sample", "high"))
         self.live = self.meter.progress = LiveProgress(True)
-        self.route = NS(scope="scope", tag="tag")
+        self.route = NS(scope="scope", tag="tag", title="Estúdio · Business")
         self.service = NS(gate=Mock(), _check=Mock(), session="seat", _executor=NS(meter=self.meter))
         self.view = NS(thread_id="chat", stamp=("tag", "seat"))
         self.message = NS(chat_id=42, has_protected_content=True, edit_text=AsyncMock(), reply_text=AsyncMock())
@@ -104,13 +104,62 @@ class Live(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(calls), 1)
                 self.assertIn("130 tokens", frame(self.meter, True)[0])
 
+    def test_animated_steps_and_static_receipt(self):
+        from bot.activity_icons import ICONS, GEAR
+        from bot.live_progress import started
+        for kind, icon in (("reasoning", "🧠"), ("webSearch", "🔎"), ("agentMessage", "✍️"),
+                           ("commandExecution", GEAR), ("mcpToolCall", GEAR)):
+            self.live.event("item/started", item(kind))
+            text, body = frame(self.meter, False, account="Estúdio")
+            self.assertIn(f'<tg-emoji emoji-id="{ICONS[icon]}">{icon}</tg-emoji>', body.html)
+            self.assertTrue(text.startswith(icon + " "))
+            self.assertEqual(body.html.count("<tg-emoji "), 1)
+            self.assertNotIn("tg-emoji", text)
+            self.live.event("item/completed", item(kind))
+        self.live.waiting = "Aguardando aprovação no PC"
+        self.assertIn(">✋</tg-emoji> Aguardando aprovação no PC", frame(self.meter, False)[1].html)
+        self.assertNotIn("tg-emoji", receipt(self.meter)[1].html)
+        for topic in (False, True):
+            text, body = started("Oficina & Cia", topic=topic)
+            self.assertIn(">⚙️</tg-emoji>", body.html)
+            self.assertIn("Oficina &amp; Cia", body.html)
+            from bot.telegram_rich import content, payload
+            from bot.desktop_ui import styled
+            self.assertFalse(payload(content(text, body))["skip_entity_detection"])
+            command, = (e for e in styled(text, body=body)["entities"] if e.type == "bot_command")
+            self.assertEqual(text.encode("utf-16-le")[2*command.offset:2*(command.offset+command.length)]
+                             .decode("utf-16-le"), "/status")
+            self.assertNotIn("tg-emoji", text)
+
+    async def test_custom_emoji_rejection_falls_back_once_but_timeout_does_not(self):
+        from telegram import Bot
+        from telegram.error import BadRequest, TimedOut
+        from bot.telegram_rich import edit_rich_at, send_rich
+        bot = Mock(spec=Bot)
+        html = frame(self.meter, False)[1].html
+        bot.edit_message_text = AsyncMock(side_effect=BadRequest("CUSTOM_EMOJI_INVALID"))
+        bot.do_api_request = AsyncMock(side_effect=BadRequest("PREMIUM_ACCOUNT_REQUIRED"))
+        self.assertIsNone(await edit_rich_at(bot, 42, 1, html))
+        self.assertIsNone(await send_rich(bot, html, chat_id=42))
+        bot.edit_message_text.assert_awaited_once()
+        bot.do_api_request.assert_awaited_once()
+        for error in (TimedOut(), BadRequest("chat not found")):
+            bot.do_api_request.side_effect = error
+            with self.assertRaises(type(error)):
+                await send_rich(bot, html, chat_id=42)
+
     def test_filter_and_partial_credentials_never_rendered(self):
         self.live.event("item/started", item("reasoning"))
         self.live.event("item/reasoning/summaryTextDelta", part("Examinando a sen"))
-        self.assertIsNone(frame(self.meter, True)[1])
+        text, body = frame(self.meter, True)
+        self.assertNotIn("Examinando", text + body.html)
+        self.assertNotIn("<details>", body.html)
         self.live.event("item/reasoning/summaryTextDelta", part("ha do serviço"))
         self.live.event("item/completed", item("reasoning", content=["interno"]))
-        self.assertIsNone(frame(self.meter, True)[1])
+        text, body = frame(self.meter, True)
+        self.assertNotIn("senha", text + body.html)
+        self.assertNotIn("interno", text + body.html)
+        self.assertNotIn("<details>", body.html)
         for value in ["a@b.test", "Arquivo C:\\dados", "ver /home/dados", "git status", "key=abc",
                       "sk-123456789", "valor\u202e", "a"*2050, "🔑 PASSWORD", "<b>link</b>", "dados.env"]:
             self.assertEqual(safe_section(value), "", value)
@@ -151,6 +200,22 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.settings.return_value = {"monitor": False}
         self.assertIsNone(await refresh(*args, ""))
 
+    async def test_live_account_is_the_confirmed_route_even_if_selection_changes(self):
+        self.service.route = NS(title="Outra · Pessoal")
+        self.settings.return_value = {"live_summaries": False}
+        self.route.title = "A & B · Business"
+        args = self.service, 42, self.route, self.view, self.meter, self.message, None, False
+        with patch("bot.live_progress.edit_rich", AsyncMock(return_value=True)) as send:
+            text = await refresh(*args, "")
+        html = send.await_args.args[1]
+        self.assertEqual(text.splitlines()[1], "👤 A & B · Business")
+        self.assertIn("<br>👤 A &amp; B · Business</p>", html)
+        self.assertNotIn("Outra", text + html)
+        self.meter.update(usage(12000, 12000))
+        self.route.title = "Conta 2 · Pessoal"
+        updated = await refresh(*args, text)
+        self.assertIn("👤 Conta 2 · Pessoal", updated.split("⚡")[0])
+
     async def test_topic_fallback_checks_membership_and_protection_again(self):
         args = self.service, 42, self.route, self.view, self.meter, 123, self.topic
         self.topic.forum.protect.return_value = True
@@ -163,9 +228,86 @@ class Live(unittest.IsolatedAsyncioTestCase):
         await refresh(*args, True, "")
         sent = self.topic.bot.edit_message_text.await_args.kwargs
         self.assertEqual((sent["message_id"], sent["chat_id"]), (123, -42))
+        self.assertEqual(sent["text"].splitlines()[1], "👤 Estúdio · Business")
         self.topic.tid = "outro"
         self.assertIsNone(await refresh(*args, True, ""))
         self.topic.bot.edit_message_text.assert_awaited_once()
+
+    def test_token_details_and_filtered_summary_have_separate_entities(self):
+        self.live.summary = "Conferindo 🧩 A & B."
+        self.live.recent = ["Lendo arquivo", "Pesquisando no projeto"]
+        self.live.active["w"] = ("webSearch", "Pesquisando na web")
+        self.meter.update(usage(15200, 15200))
+        text, body = frame(self.meter, True)
+        html = content(text, body)
+        self.assertIn(">🔎</tg-emoji> Pesquisando na web", html)
+        self.assertEqual(html.count("<details>"), 2)
+        self.assertIn("<summary>⚡ 15.200 tokens</summary>", html)
+        self.assertIn("<footer>sample · Alto<br>Antes · ", html)
+        self.assertNotIn("<h3>", html)
+        entities = styled(text, body=body)["entities"]
+        def fragment(e):
+            return text.encode("utf-16-le")[2*e.offset:2*(e.offset+e.length)].decode("utf-16-le")
+        first, second = [fragment(e) for e in entities if e.type == "expandable_blockquote"]
+        self.assertEqual(first, self.live.summary)
+        self.assertTrue(second.startswith("Entrada · 15.198\n↳ Em cache · 1"))
+        self.assertIn("Saída · 2\n↳ Raciocínio · 1", second)
+        self.assertIn("Contexto da última chamada", second)
+        hidden, card = frame(self.meter, False)
+        self.assertNotIn("Conferindo", hidden + card.html)
+        self.assertEqual(card.html.count("<details>"), 1)
+
+    def test_receipt_keeps_warnings_outside_and_discards_live_text(self):
+        self.live.summary = "Trecho transitório."
+        self.meter.update(usage(1000000, 1000000))
+        self.meter.update(None)
+        self.meter.delta = 1.5
+        self.meter.publish(True)
+        text, body = receipt(self.meter, note="Confira /status.")
+        self.assertIn("1.000.000 tokens · parcial", body.html)
+        self.assertIn("≈1,5 pp", body.html)
+        self.assertNotIn("Trecho transitório", text + body.html)
+        self.assertNotIn("Resumo do Codex", text)
+        self.assertIn("Consumo alto", body.html.split("</details>")[-1])
+        self.assertIn("Confira /status.", body.html.split("</details>")[-1])
+        self.assertEqual(receipt(None, "Falha", "Tente /status."), ("Falha\n\nTente /status.", None))
+
+    async def test_private_completion_with_tokens_and_failure_without_answer(self):
+        self.meter.update(usage(12000, 12000))
+        self.meter.publish(True)
+        self.service.gate.paired_user_id.return_value = 42
+        self.service.status = AsyncMock(return_value=("failed", None))
+        with patch("bot.desktop.asyncio.sleep", new=AsyncMock()), patch("bot.desktop.copy_allowed", return_value=False):
+            await receive_reply(self.service, 42, "chat", "client", self.message)
+        args = self.message.edit_text.await_args
+        self.assertIn("falhou", args.args[0])
+        self.assertTrue(args.args[0].startswith("⚠️"))
+        self.assertNotIn("⚙", args.args[0])
+        self.assertIn("12.000 tokens", args.args[0])
+        self.assertTrue(any(e.type == "expandable_blockquote" for e in args.kwargs["entities"]))
+        self.message.reply_text.assert_not_called()
+
+    async def test_public_section_changes_edit_same_message_without_partial_deltas(self):
+        args = self.service, 42, self.route, self.view, self.meter, self.message, None, False
+        self.live.event("item/started", item("reasoning"))
+        with patch("bot.live_progress.time.monotonic", return_value=self.meter.started+36):
+            previous = await refresh(*args, "")
+            self.live.event("item/reasoning/summaryTextDelta", part("Seção segura."))
+            self.assertEqual(await refresh(*args, previous), previous)
+            self.message.edit_text.assert_awaited_once()
+            self.live.event("item/reasoning/summaryPartAdded", dict(itemId="r", summaryIndex=1))
+            updated = await refresh(*args, previous)
+            self.assertIn("Seção segura.", updated)
+            self.live.event("item/reasoning/summaryTextDelta", part("Segunda etapa.", 1))
+            self.live.event("item/completed", item("reasoning"))
+            updated = await refresh(*args, updated)
+            self.assertNotIn("Seção segura.", updated)
+            self.assertIn("Segunda etapa.", updated)
+            self.meter.update(usage(1100, 1100))
+            updated = await refresh(*args, updated)
+            self.assertIn("1.100 tokens", updated)
+            self.assertEqual(self.message.edit_text.await_count, 4)
+            self.message.reply_text.assert_not_called()
 
     async def test_flood_control_and_error_never_cancel_the_worker(self):
         worker = asyncio.get_running_loop().create_future()

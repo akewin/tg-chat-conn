@@ -1,6 +1,7 @@
 """Histórico privado de recargas e avisos por tipo."""
 import asyncio
 import time
+from core.command_names import command_ref
 from bot.desktop_ui import HOME, send_panel, quick_keys
 from core.consumption import record
 from core.desktop_rpc import DesktopError
@@ -28,7 +29,7 @@ async def show(update, context, panel, action="list", scope=None, page=0, kind=N
         chosen = enabled(settings)
         if kind is not None:
             if kind not in LABELS or type(value) is not bool or (kind in chosen) == value:
-                raise DesktopError("Preferência alterada. Abra /resets.")
+                raise DesktopError(f"Preferência alterada. Abra {command_ref('resets')}.")
             (chosen.add if value else chosen.discard)(kind)
             settings["reset_alerts"] = sorted(chosen)
             _save(gate, owner, scope, settings)
@@ -79,7 +80,7 @@ def renewal_messages(label, status, events, selected, previous):
             yield f"{title}\n\n👤 {label}\n\n{balances}\n\n{availability}"
     if details:
         yield (f"👤 {label}\n\n" + "\n\n".join(details[-4:]) +
-               f"\n\n{balances}\n\n{availability}\n\nHistórico completo em /resets.")
+               f"\n\n{balances}\n\n{availability}\n\nHistórico completo em {command_ref('resets')}.")
 
 
 async def notify(monitor, owner, scope, limits):

@@ -8,7 +8,7 @@
 2. Abra **Telecode AI** no menu Iniciar. No [BotFather](https://t.me/BotFather), use `/newbot` e crie um bot só seu. Cole o token no campo protegido e clique em **Verificar bot**. O assistente rejeita bots com webhook. Não compartilhe o token e não mantenha outra instalação usando esse mesmo bot.
 3. Clique em **Abrir Telegram e vincular**. Toque em **Iniciar** na conversa privada aberta pelo link temporário. Em até dois minutos o aplicativo deve identificar o pedido. Confirme no PC apenas se o ID do Telegram, a conta e o espaço do Codex estiverem corretos. Cancele se houver dúvida. O link sozinho não autoriza acesso.
 4. Selecione a pasta local do projeto. O padrão é somente leitura. Para conversar pelo Telegram, marque **Permitir envios confirmados e tópicos privados**. Escolha se deseja iniciar com o Windows, manter as atualizações automáticas e configurar os hooks opcionais. Clique em **Salvar e iniciar**.
-5. Abra o Telegram pelo painel. Use `/accounts` para adicionar logins, definir apelidos e autorizar o envio por projeto no PC. Use `/chats` para abrir a conversa original. Consulte os [comandos e permissões](COMANDOS.md), o [cadastro de contas](LIMITES.md) e o [guia de tópicos privados](TOPICOS.md). A disponibilidade de envio também depende de versões do Codex validadas para as travas.
+5. Abra o Telegram pelo painel. Use `/contas` para adicionar logins, definir apelidos e autorizar o envio por projeto no PC. Use `/conversas` para abrir a conversa original. Consulte os [comandos e permissões](COMANDOS.md), o [cadastro de contas](LIMITES.md) e o [guia de tópicos privados](TOPICOS.md). A disponibilidade de envio também depende de versões do Codex validadas para as travas.
 
 ## Usar a bandeja
 
@@ -24,19 +24,23 @@ Em **Contas e tópicos**, use as três abas sem precisar enviar comandos ao bot.
 
 - **Contas** permite conectar um espaço no navegador do PC ou copiar o link temporário, definir ou limpar o apelido, autorizar ou revogar envios e ativar a troca automática. O cadastro concede apenas consulta de limites. Reconectar o mesmo espaço substitui a sessão e exige nova autorização para enviar. Na lista de contas, use **Arquivar**, **Restaurar** ou **Remover**. Veja as [regras de arquivamento e remoção](COMANDOS.md#arquivar-restaurar-ou-remover-contas). A sessão do Desktop não é encerrada.
 - **Usar no privado** requer retomada automática e permissão de envio. A seleção só muda se a mesma conversa e árvore de histórico puderem ser validadas na conta escolhida. Não envia mensagens. As contas dos tópicos são independentes.
-- Em **Contas**, selecione a conta e escolha **Data fixa** (DD/MM/AAAA HH:MM no horário local), **Antecipar sempre** (1 a 167 horas) ou **Renovação real** para remover a meta. Clique em **Salvar prazo**. O mesmo [prazo de consumo](COMANDOS.md#prazo-de-consumo) pode ser administrado exclusivamente no Telegram.
-- **Limites** apresenta a [capacidade geral e os alertas](LIMITES.md#capacidade-geral). Para consultar o histórico, abra **Consumo → Capacidade**. A guia de limites mostra a ordem de prioridade, o ritmo previsto e o risco de sobrar saldo. A tela consulta os perfis cadastrados ao abrir a aba e permite atualizar após um minuto. A leitura usa a mesma rotina de `/usage`, incluindo janelas de 5h e semanal, renovação, barras e resets bancados. Se a sessão expirar, reconecte a conta. A consulta não consome resets.
+- Em **Contas**, selecione a conta e escolha **Data fixa** (DD/MM/AAAA HH:MM no horário local), **Antecipar sempre** (1 a 167 horas) ou **Renovação real** para remover a meta. Clique em **Salvar prazo**. Se o prazo vencer com saldo, confira o restante da semana em **Limites**. Para recuperar uma data descartada por uma versão anterior, repita a última data fixa registrada nesse ciclo e salve. O mesmo [prazo de consumo](COMANDOS.md#prazo-de-consumo) pode ser administrado exclusivamente no Telegram.
+- **Limites** apresenta a [capacidade geral e os alertas](LIMITES.md#capacidade-geral). Para consultar o histórico, abra **Consumo → Capacidade**. A guia de limites mostra a ordem de prioridade, o ritmo previsto e o risco de sobrar saldo. A tela consulta os perfis cadastrados ao abrir a aba e permite atualizar após um minuto. A leitura usa a mesma rotina de `/limites`, incluindo janelas de 5h e semanal, renovação, barras e resets bancados. Se a sessão expirar, reconecte a conta. A consulta não consome resets.
 - **Tópicos** mostra os grupos do projeto selecionado. Escolha um grupo ou **Vincular outro grupo** e informe o ID negativo. O grupo precisa ser privado, apenas com você como proprietário e o bot como administrador com permissão de fixar e, se for um fórum, gerenciar tópicos. Confira o projeto e o destino na confirmação. Grupos comuns recebem uma conversa por vez. Em fóruns, pesquise pelo título e marque até cinco conversas por lote ou vincule um número existente. Escolha os modos **Codex → Telegram** e **Telegram → Codex** e clique em **Aplicar ao grupo** para salvar a conta padrão e os modos. Use **Importar conversas existentes** para incluir as sessões pendentes. Confirme a prévia e mantenha o bot ativo. Atualize o painel para acompanhar, pausar, retomar ou cancelar. Para trocar de conta, escolha o destino, a conta autorizada e **Usar conta escolhida**. Desvincular mantém mensagens e fixados. Se a criação falhar parcialmente, confira o grupo antes de repetir. Veja [Grupos privados por projeto](TOPICOS.md).
 
 Fechar a janela mantém o processo ativo. Dê dois cliques no ícone ou abra o menu de contexto para mostrar o painel, parar ou iniciar o bot, buscar atualização ou sair. **Configurar** interrompe a conexão antes de editar o projeto. O aplicativo posterga uma parada se houver recibo, operação ou cadastro pendente. Confira `/status` e aguarde antes de repetir. Reiniciar o Windows, matar o processo ou desligar o computador pode interromper uma tarefa.
 
-**Diagnóstico** mostra o estado do processo, a pasta selecionada e a presença do servidor do Codex e do diretório de extensões do VS Code. Ele não comprova o funcionamento de cada cliente. Se o vínculo falhar, verifique a sessão do Codex e o canal local com `codex app-server daemon version`. Se o bot tiver sido revogado por `/lock`, pare e inicie o bot para refazer o vínculo.
+**Diagnóstico** mostra o estado do processo, a pasta selecionada e a presença do servidor do Codex e do diretório de extensões do VS Code. Ele não comprova o funcionamento de cada cliente. Se o vínculo falhar, verifique a sessão do Codex e o canal local com `codex app-server daemon version`. Se o bot tiver sido revogado por `/desparear`, pare e inicie o bot para refazer o vínculo.
 
 Os [alertas do Desktop](COMANDOS.md#alertas-do-desktop) já vêm ativos. Os hooks complementares são opcionais. A instalação solicita confirmação e preserva configurações de hooks preexistentes. Se já existir outra definição em `~/.codex/hooks.json`, o assistente não a substitui. Revise o comando no Codex antes de confiar. Para remover os hooks do aplicativo, desmarque a opção antes de excluir a pasta do projeto. O aplicativo só remove uma configuração que corresponde integralmente à que ele gerou.
 
+### Ciclos automáticos
+
+Em **Contas e tópicos → Ciclos de 5h**, escolha **Usar inclusão manual** ou **Usar inclusão automática**. A troca mantém as contas selecionadas e o estado da agenda. No modo manual, use **Incluir na agenda** para cada nova conta. No automático, novas contas com envio autorizado entram sozinhas. Agendas novas começam pausadas e exigem **Ativar ciclos**. Em **Dias**, use 1 para domingo até 7 para sábado. Por exemplo, 23456 seleciona segunda a sexta e 17 seleciona o fim de semana. O botão **Atualizar** consulta os registros locais. A guia também permite retirar uma conta, pausar a agenda ou consultar os tokens medidos. As alterações pelo Windows usam a parada segura do bot. O [painel privado do Telegram](LIMITES.md#ciclos-automáticos-de-5h) compartilha a agenda e aceita alterações enquanto o bot está em execução.
+
 ## Conversas exclusivas por conta
 
-Em **Contas e tópicos → Contas**, selecione uma conta autorizada e clique em **Conversa exclusiva**. A confirmação seleciona a conversa no privado. Para ler, use **/refresh** no Telegram. Em **Tópicos**, confira o grupo com tópicos e a conta de envio antes de clicar em **Criar ou vincular tópico exclusivo**. Para criar em lote, use o [menu privado do Telegram](TOPICOS.md#tópicos-exclusivos-por-conta).
+Em **Contas e tópicos → Contas**, selecione uma conta autorizada e clique em **Conversa exclusiva**. A confirmação seleciona a conversa no privado. Para ler, use **/atualizar** no Telegram. Em **Tópicos**, confira o grupo com tópicos e a conta de envio antes de clicar em **Criar ou vincular tópico exclusivo**. Para criar em lote, use o [menu privado do Telegram](TOPICOS.md#tópicos-exclusivos-por-conta).
 
 A seleção manual de outra conta e a prioridade automática ficam indisponíveis para esses vínculos. O botão **Salvar apelido** agenda a atualização do título no Codex e nos tópicos. O bot processa a alteração quando reconecta e o projeto está acessível. A exclusividade permanece registrada nas preferências assinadas do pareamento, mesmo ao desligar a retomada.
 
@@ -54,7 +58,7 @@ Selecione o nível, clique em **Aplicar nível** e confirme. As preferências vo
 
 **Pausar 15 min** e **Pausar 1 hora** suspendem o bot e seus alertas com retomada automática no Padrão e no Protegido. **Bloquear até liberar** aguarda a liberação no PC. O bloqueio é salvo no perfil do Windows e preserva contas, pareamento e conversas. Se o bot estiver ocupado, a pausa ou troca será recusada. Aguarde a conclusão e tente novamente.
 
-Ao abrir uma sessão restrita, retomar após bloqueio ou trocar de nível, o bot descarta as atualizações pendentes do Telegram, inclusive cliques e comandos. Confira os vínculos se fez mudanças no grupo durante a pausa. Ao expirar a sessão restrita, o bot bloqueia novos pedidos e publicações e tenta parar quando estiver livre. Pedidos já transmitidos podem ser concluídos. Confira **/status** após liberar novamente. Para revogar o pareamento, desvincule no PC ou envie **/lock** no privado enquanto o bot estiver ativo.
+Ao abrir uma sessão restrita, retomar após bloqueio ou trocar de nível, o bot descarta as atualizações pendentes do Telegram, inclusive cliques e comandos. Confira os vínculos se fez mudanças no grupo durante a pausa. Ao expirar a sessão restrita, o bot bloqueia novos pedidos e publicações e tenta parar quando estiver livre. Pedidos já transmitidos podem ser concluídos. Confira **/status** após liberar novamente. Para revogar o pareamento, desvincule no PC ou envie **/desparear** no privado enquanto o bot estiver ativo.
 
 ### Execução pelo Telegram
 
@@ -95,7 +99,7 @@ O arquivo local **security.sqlite** guarda até 500 eventos de até 30 dias. A l
 1. No mesmo PC e usuário do Windows, aguarde a conclusão das tarefas, confira `/status` e encerre o bot antigo. Desative tarefas que o reiniciem. Mantenha o Desktop aberto. Não faça um novo pareamento.
 2. Abra o aplicativo sem perfil prévio e clique em **Configuração encontrada · Migrar para o aplicativo**. O script atualizado guarda automaticamente a localização, o projeto, o modo e o identificador do escopo em `%LOCALAPPDATA%\TeleCodeAI\desktop-import.bin` protegido por DPAPI ao iniciar com projeto pareado. Sem essa indicação, clique em **Migrar do script neste PC**, escolha a pasta confiável que contém `run.py`, escolha o projeto original e confirme se usava `--allow-input`.
 3. Confira o usuário do bot, o seu ID do Telegram, as pastas, a quantidade de contas e o modo. Cancele se algum dado for inesperado. A transferência lê apenas o token do `.env`, valida o pareamento e os registros assinados, verifica as filas e consulta o Telegram sem consumir mensagens. O código do clone não é executado. Um perfil de destino já configurado bloqueia a operação.
-4. Confirme no PC. O aplicativo preserva o vínculo, abre o painel e conecta o bot. Verifique `/accounts`, `/status` e `/topicos`. As contas continuam sujeitas à validade das sessões. A seleção só volta se a retomada estava habilitada e as validações ainda passam. O histórico, o cofre e os hooks existentes ficam no lugar. Mantenha o interpretador e os scripts usados pelos hooks externos. A opção de instalar hooks no painel gerencia apenas os criados pelo aplicativo.
+4. Confirme no PC. O aplicativo preserva o vínculo, abre o painel e conecta o bot. Verifique `/contas`, `/status` e `/topicos`. As contas continuam sujeitas à validade das sessões. A seleção só volta se a retomada estava habilitada e as validações ainda passam. O histórico, o cofre e os hooks existentes ficam no lugar. Mantenha o interpretador e os scripts usados pelos hooks externos. A opção de instalar hooks no painel gerencia apenas os criados pelo aplicativo.
 5. A origem perde o pareamento ativo e recebe um marcador em `data/access_key.json.migrating`. O `.env` continua contendo o token. Depois de conferir o funcionamento do aplicativo, use **Segurança → Verificar pasta antiga** e escolha a pasta do script. Não reative o script antigo, não remova o marcador e não compartilhe a pasta. O instalador distribuído não contém seus dados.
 
 Em caso de falha antes da publicação do perfil, o aplicativo tenta restaurar a chave original. Após interrupção abrupta, repita a migração a partir da mesma origem se o aplicativo ainda não tiver perfil. Não tente parear novamente nem mesclar perfis. Caso o aplicativo já abra o painel, confira a conexão e proteja eventuais arquivos residuais na origem. A transferência vale para o modo Desktop local. Não há importação do modo isolado ou de outro usuário do Windows.
@@ -144,10 +148,82 @@ Publique juntos `TelecodeAI-Setup.exe` e `TelecodeAI-Update.json` de `dist\<vers
 
 ## Modelo por conversa e monitor ao vivo
 
-Abra **Contas e tópicos → Modelo**, selecione uma conta autorizada, pesquise o título e marque a conversa. Clique em **Consultar modelos**, escolha modelo, esforço e duração e confirme em **Salvar preferência**. Esse fluxo funciona mesmo sem grupo. A gravação usa a parada segura da administração do Windows. Aplique **/refresh** no Telegram para atualizar o fixado de um tópico aberto.
+Abra **Contas e tópicos → Modelo**, selecione uma conta autorizada, pesquise o título e marque a conversa. Clique em **Consultar modelos**, escolha modelo, esforço e duração e confirme em **Salvar preferência**. Esse fluxo funciona mesmo sem grupo. A gravação usa a parada segura da administração do Windows. Aplique **/atualizar** no Telegram para atualizar o fixado de um tópico aberto.
 
 Em **Consumo**, o cartão superior acompanha o turno iniciado pelo Telegram. O aplicativo recebe o resumo numérico localmente, sem o texto da mensagem. Consulte as [métricas e limites de atribuição](CONSUMO.md#consumo-por-prompt).
 
 ## Recuperação de tópicos
 
 Em **Contas e tópicos**, use **Criar tópicos bloqueados** para as pendências do lote concluído. Selecione um vínculo marcado com 🔒 e clique em **Recuperar histórico** para confirmar a conversa original pelo conector do Codex. [Condições para liberar o envio](TOPICOS.md#criar-tópicos-com-histórico-pendente).
+
+## Prova de conceito da ponte local com o Windows bloqueado
+
+> Experimento de 18/12/2026 com uma segunda instância do Codex Desktop, pacote 26.1212.5555.0. A ponte experimental não faz parte do Telecode AI 1.27.1.
+
+### O que foi validado
+
+A interface oficial abriu em uma pasta separada, com login Business temporário, projeto vazio e dois servidores locais verificados. O cliente de teste simulou o lado do Telegram. A janela ficou conectada à ponte com operações restritas. Os prompts partiram do controlador de teste pelo protocolo do servidor, sem digitação na interface.
+
+1. O servidor do Desktop recebeu um código aleatório em uma conversa sintética. O primeiro turno terminou com o código esperado. Após uma interrupção do teste, o controlador retomou o histórico pelo ID original e conferiu a resposta antes de continuar.
+2. Com a tela bloqueada, o controlador conferiu a conta, o projeto, a fila vazia, a ausência de turno ativo e os objetivos desativados. O servidor de origem cancelou sua própria inscrição e descarregou a conversa. O segundo servidor retomou a mesma sessão e devolveu o código acrescido de um sufixo, sem recebê-lo novamente.
+3. Na volta, o servidor inicial retomou a conversa e acrescentou outro sufixo à resposta anterior. A verificação comparou arquivo físico, IDs, ordem, entradas e saídas dos três turnos. Houve três inícios e três conclusões em um único histórico, sem bifurcação ou resumo.
+
+Na etapa de ida e volta, as 53 amostras da sessão do Windows indicaram tela bloqueada e conexão ativa. O controlador recusou uma solicitação com histórico desatualizado e duas tentativas simuladas de envio durante um turno. Esses testes cobrem o bloqueio dentro do controlador. Ainda é necessário exercitar clientes independentes e a edição simultânea na interface real.
+
+### Diagnóstico e prevenção
+
+- **ECONNREFUSED no endereço local.** O Desktop pode reiniciar ao carregar a conta. Manter a ponte independente do processo inicial durante um intervalo limitado e validar a origem de cada reconexão. Usar somente endereço local, canal exclusivo e verificação da instância, sessão do Windows e executável assinado. Não registrar credenciais nem o endereço completo do canal.
+- **Autenticação ou gateway indisponível.** Ler a conta não basta para validar o acesso da interface. Preservar o fluxo oficial de autenticação e a leitura do estado do gateway apenas para o cliente verificado. Bloquear operações desconhecidas.
+- **Configuração do Windows.** Distinguir consulta recusada de sandbox ainda não configurado. Expor o estado real de `windowsSandbox/readiness`. A prova usou somente leitura e ferramentas desativadas, sem instalar ou configurar o sandbox.
+- **Objetivos.** Um servidor com objetivos desativados pode recusar `thread/goal/get`. Confirmar o estado explícito do recurso. Se estiver ativo, verificar o objetivo. Em caso de dúvida, impedir a transferência.
+- **Interrupção provisória.** Na primeira execução, a leitura imediata por `thread/turns/list` indicou `interrupted`, mas o histórico registrou `task_complete` cerca de 3,2 segundos após o início. A releitura confirmou `completed` e a resposta exata. Aguardar `turn/completed` da conversa e do turno esperados e reconciliar o histórico. Se a confirmação falhar, preservar o recibo e impedir reenvio automático.
+- **Encerramento.** Fechar a janela pode deixá-la na bandeja. Conferir os processos específicos do perfil isolado e a ausência de trabalho antes de encerrar o teste, sair da conta temporária e remover seus dados.
+
+### Limites da prova
+
+A ponte só cancelou inscrições que controlava desde a inicialização. Ela não liberou a trava de uma janela principal já aberta. As leituras e retomadas da conversa solicitadas pela interface ficaram bloqueadas durante a prova. Permanecem pendentes o fluxo completo com o bot real, a atualização visual do histórico, a disputa entre a interface e o Telegram e a recuperação após queda da ponte. Bloqueio de tela, suspensão e hibernação são estados distintos. Apenas o primeiro foi testado.
+
+Não alterar arquivos de sessão, remover travas, arquivar conversas vinculadas ou interromper tarefas para transferir a escrita.
+
+## Como o aplicativo escolhe o executor
+
+Desde a 1.28.0, o [modo Conversa isolado](CONVERSAS.md#cli-gerenciada) prefere a CLI gerenciada em versões compatíveis. O próprio Telecode inicia o cliente oficial, sem janela de terminal. A autenticação da conta fica no servidor local daquele turno. Não é necessário fazer login separado na CLI. O modo integrado ao Desktop e os projetos com ferramentas usam o App Server diretamente.
+
+A [integração de envio](tests/test_conversation_integration.py) exercita a troca de perfis, o recibo e a liberação da trava com identidades fictícias e modelo local. Os [testes do canal](tests/test_managed_cli.py) verificam recusas e desconexões. Para a validação de desenvolvimento, siga os [testes no Windows](AGENTS.md#validação-no-windows).
+
+## Prova de conceito da CLI gerenciada
+
+> Teste local com a CLI 0.179.0 no Windows. A versão 1.27.1 do aplicativo continua usando o transporte anterior.
+
+### Como reproduzir sem gastar cota
+
+Em um terminal de teste com o ambiente virtual do projeto preparado, execute na raiz do repositório.
+
+```powershell
+$env:TELECODEAI_CODEX_INTEGRATION = '1'
+$env:TELEGRAM_BOT_TOKEN = '123456:TEST'
+$env:BOT_CODEX_HOME = Join-Path ([IO.Path]::GetTempPath()) ('telecode-tests-' + [guid]::NewGuid().ToString('N'))
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -p 'test_managed_cli_integration.py' -v
+```
+
+O [teste da CLI gerenciada](tests/test_managed_cli_integration.py) usa um modelo HTTP local e quatro processos de execução. Três turnos devem terminar e a tentativa concorrente deve falhar antes de chegar ao modelo. Um servidor posterior confere a leitura dos três turnos pelo segundo perfil.
+
+- Usar dois diretórios `CODEX_HOME` descartáveis, um índice `CODEX_SQLITE_HOME` temporário comum e um diretório comum de travas de escrita. Compartilhar somente o índice não garante exclusividade. Nunca remover travas manualmente.
+- Criar a conversa com `codex exec` e retomar por UUID com `codex exec resume`. Não usar `--last`. Enviar o texto pela entrada padrão e acompanhar os eventos JSON. Conferir o projeto, o arquivo físico, a conversa e a sequência exata dos turnos.
+- Depois do término do processo, verificar a liberação antes de transferir a escrita. Uma resposta parcial, uma leitura provisória ou a ausência de trava sozinha não confirma conclusão. Em caso de dúvida, preservar o recibo e consultar o histórico antes de tentar novamente.
+
+A CLI direta recusa pedidos de aprovação interativa no modo `exec` testado. Manter o fluxo existente de aprovações pelo servidor para ações que exigem revisão. O teste não habilita comandos no bot, não altera as contas cadastradas e não libera conversas que outro cliente mantém abertas.
+
+### Validação com contas reais e Windows bloqueado em 18/12/2026
+
+Em uma prova separada do teste local, dois perfis temporários da CLI 0.179.0 receberam logins oficiais distintos. O controlador conferiu a identidade e o espaço antes e depois de cada turno. Usou uma pasta de projeto vazia, permissões de leitura, ferramentas de execução desativadas e o modelo `gpt-6-luna` com esforço baixo.
+
+| Turno | Plano no evento de consumo | Resultado conferido | Escrita após a saída |
+| --- | --- | --- | --- |
+| 1 | Business | Repetiu o código aleatório recebido | Livre |
+| 2 | Pessoal | Recuperou o código original e acrescentou um sufixo | Livre |
+| 3 | Business | Recuperou a resposta anterior e acrescentou outro sufixo | Livre |
+
+O ciclo durou 17 segundos. As 85 amostras do Windows indicaram tela bloqueada. A CLI adquiriu a trava em cada turno e a liberou ao sair. O servidor releu as mensagens completas após cada processo. Os três turnos mantiveram o mesmo ID de conversa e o mesmo arquivo físico, com o conteúdo anterior intacto, sem bifurcação ou compactação. Ao final, a CLI encerrou os dois logins e a pasta temporária foi removida.
+
+A prova usou uma conversa sintética. Trocar de espaço envia contexto ao espaço de destino, portanto cada perfil precisa de autorização para o projeto e para os dados da conversa. A prova não incluiu envio pelo Telegram, aprovação interativa, transferência de uma trava mantida pelo Desktop nem suspensão do computador.

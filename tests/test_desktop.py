@@ -206,6 +206,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.path = Path(directory.name) / "outbox.sqlite"
         self.outbox = Outbox(self.path)
         self.gate = MagicMock()
+        self.gate.usage_scope.return_value = "a" * 64
         self.gate.paired_user_id.return_value = 42
         self.gate.desktop_labels.return_value = {}
         self.gate.desktop_workspace_types.return_value = {}

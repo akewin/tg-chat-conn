@@ -8,6 +8,7 @@ import time
 import os
 import subprocess
 from pathlib import Path
+from core.command_names import command_ref
 from config import Config, DATA_DIR
 
 KEY_FILE = DATA_DIR / "access_key.json"
@@ -157,6 +158,15 @@ class AccessGate:
         value = f"desktop-account:v1:{data['pair_proof']}:{data['desktop_proof']}:{fingerprint}"
         return hmac.new(data["key"].encode("ascii"), value.encode(), hashlib.sha256).hexdigest()
 
+    def isolated_menu_proof(self, user_id, purpose):
+        """Assina somente a preferência do menu. Não concede acesso ao Desktop."""
+        data = self._read()
+        if (not data or not Config.TELEGRAM_BOT_TOKEN or data.get("paired_user_id") != user_id
+                or data.get("pair_proof") != self._pair_proof(data["key"], user_id)):
+            raise ValueError("Pareamento inválido.")
+        binding = f"isolated-menu:v1:{data['pair_proof']}:{data.get('usage_epoch', 'legacy')}:{purpose}"
+        return hmac.new(data["key"].encode("ascii"), binding.encode(), hashlib.sha256).hexdigest()
+
     def usage_scope(self, user_id):
         """Um novo pareamento invalida os perfis de limites, mesmo com o mesmo ID."""
         data = self._bound_data(user_id)
@@ -257,7 +267,7 @@ class AccessGate:
             except OSError:
                 return False, "❌ Não foi possível salvar a autorização local."
             self.failures.pop(user_id, None)
-            return True, "✅ Acesso liberado enquanto a chave estiver ativa. Use /start para abrir o menu."
+            return True, f"✅ Acesso liberado enquanto a chave estiver ativa. Use {command_ref('start')} para abrir o menu."
         failures += 1
         self.failures[user_id] = (failures, now + LOCKOUT_SECONDS if failures >= MAX_FAILURES else 0)
         return False, "❌ Chave inválida ou indisponível."

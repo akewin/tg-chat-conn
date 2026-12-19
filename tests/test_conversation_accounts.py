@@ -279,7 +279,7 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
     async def test_stale_confirmation_is_rejected_before_normalizing_a_resumed_clock(self):
         view = await self.prepare()
         self.b.thread["updatedAt"] += 1
-        with self.assertRaisesRegex(DesktopError, "refresh"):
+        with self.assertRaisesRegex(DesktopError, "/atualizar"):
             await self.service.send(42, view, "recusar")
         self.b.resume.assert_not_called()
         self.b.verified_update.assert_not_called()
@@ -310,6 +310,102 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
             await self.service.choose(42, self.service.routes(42)[0])
         self.b.start_turn.assert_awaited_once()
         self.assertNotIn(b"texto", (self.root / "box.db").read_bytes())
+
+    async def test_interruption_guard(self):
+        view = await self.prepare()
+        receipt = self.service.outbox.reserve(view.thread_id, self.service.route.tag)
+        item = dict(type="userMessage", clientId=receipt.client_id, content=[])
+        self.b.turn.update(status="interrupted", items=[item])
+        view, *_ = await self.service.history(42, view.thread_id)
+
+        async def review(proof=None):
+            return await self.service.review_receipt(42, view, receipt, confirm=proof)
+
+        with patch("core.account_desktop.interrupted_stamp", return_value=("proof",)) as stamp:
+            proof = await review()
+            for invalid in (dict(clientId="other"), dict(type="agentMessage")):
+                with patch.dict(item, invalid), self.assertRaises(DesktopError):
+                    await review(proof)
+            self.b.queue = [{}]
+            with self.assertRaises(DesktopError):
+                await review(proof)
+            self.b.queue = []
+            stamp.return_value = ("other",)
+            with self.assertRaises(DesktopError):
+                await review(proof)
+            self.assertTrue(self.service.outbox.busy())
+            stamp.return_value = proof
+            await review(proof)
+            with self.assertRaises(DesktopError):
+                await review(proof)
+            view, *_ = await self.service.history(42, view.thread_id)
+            stamp.return_value = ("changed",)
+            with self.assertRaises(DesktopError):
+                await self.service.send(42, view, "never")
+            self.b.start_turn.assert_not_called()
+            self.assertFalse(self.service.outbox.busy())
+
+    def test_only_matching_terminal_abort_authorizes_recovery(self):
+        from core.conversation_rpc import interrupted_stamp
+        from uuid import uuid4
+        import json
+        path = self.root / "end.jsonl"
+        turn_id = str(uuid4())
+        payload = dict(type="turn_aborted", turn_id=turn_id, reason="interrupted")
+        record = json.dumps(dict(type="event_msg", payload=payload)).encode() + b"\n"
+        with patch("core.conversation_rpc.history_stamp", side_effect=lambda *a, **k: (path, 0, 1, path.stat().st_size)):
+            path.write_bytes(record)
+            self.assertTrue(interrupted_stamp({}, turn_id))
+            with self.assertRaises(DesktopError):
+                interrupted_stamp({}, str(uuid4()))
+            for data in (record[:-1], record + b"{}\n", record.replace(b"turn_aborted", b"task_started")):
+                path.write_bytes(data)
+                with self.assertRaises(DesktopError):
+                    interrupted_stamp({}, turn_id)
+
+    async def test_status_waits_for_acceptance(self):
+        view = await self.prepare()
+        checking, send, sending, accept, finish = (asyncio.Event() for _ in range(5))
+
+        async def guard(*args):
+            checking.set()
+            await send.wait()
+
+        async def start(*args):
+            sending.set()
+            await accept.wait()
+            return "turn"
+
+        self.guard.side_effect = guard
+        self.b.start_turn.side_effect = start
+        async def completed(turn):
+            await finish.wait()
+            return "completed"
+
+        self.b.completed.side_effect = completed
+        task = asyncio.create_task(self.service.send(42, view, "teste"))
+        try:
+            await asyncio.wait_for(checking.wait(), 5)
+            self.assertEqual(await self.service.status(42, view.thread_id), ("checking", ""))
+            send.set()
+            await asyncio.wait_for(sending.wait(), 5)
+            self.assertEqual(await self.service.status(42, view.thread_id), ("sending", ""))
+            accept.set()
+            await task
+            self.assertEqual(await self.service.status(42, view.thread_id), ("running", ""))
+        finally:
+            send.set()
+            accept.set()
+            finish.set()
+            await task
+
+    async def test_interruption_stage(self):
+        view = await self.prepare()
+        self.b.completed.side_effect = DesktopError("sensitive")
+        await self.service.send(42, view, "test")
+        if self.service.running:
+            await self.service.running[1]
+        self.assertEqual(self.service.outbox.pending(view.thread_id).state, "events")
 
     async def test_slow_inventory_does_not_resume_or_send(self):
         view = await self.prepare()
@@ -384,7 +480,7 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("@", text)
         self.b.start_turn.assert_not_called()
 
-    async def test_busy_confirmation_offers_only_read_or_navigation_without_resending(self):
+    async def test_busy_confirmation_preserves_draft_for_review_without_resending(self):
         await self.prepare()
         self.b.resume.side_effect = ConversationBusy()
         ctx = SimpleNamespace(bot_data={"desktop": self.service}, user_data={"selected": "original"})
@@ -402,7 +498,7 @@ class Accounts(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*ctx.bot_data["reply_tasks"])
         notice = query.edit_message_text.await_args
         self.assertIn("Nada enviado", notice.args[0])
-        self.assertEqual([item[0] for item in ctx.user_data["panel"][2]], ["read", "list"])
+        self.assertEqual([item[0] for item in ctx.user_data["panel"][2]], ["review_draft", "read", "list"])
         self.assertNotIn("rascunho", str(ctx.user_data))
         await dispatch(update, ctx)  # O botão de envio anterior já expirou.
         self.assertTrue(query.answer.await_args.kwargs["show_alert"])

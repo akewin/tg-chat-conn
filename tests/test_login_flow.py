@@ -296,7 +296,7 @@ class TestLoginHandlers(unittest.IsolatedAsyncioTestCase):
             await auth._finish_login(self.update, self.context, "callback")
         self.manager.activate_account.assert_not_called()
         self.assertIn("salva", self.message.edit_text.call_args.args[0])
-        self.assertIn("/accounts", self.message.edit_text.call_args.args[0])
+        self.assertIn("/contas", self.message.edit_text.call_args.args[0])
 
 
 if __name__ == "__main__":

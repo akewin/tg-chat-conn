@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from uuid import uuid4
 
+from core.command_names import command_ref
 from core.access_key import WORKSPACE_TYPES, _valid_label
 from core.desktop_profiles import login, workspace_label, workspace_type
 from core.desktop_rpc import DesktopError
@@ -41,7 +42,7 @@ def scope_for(gate, owner):
 
 def verify_scope(gate, owner, scope):
     if scope_for(gate, owner) != scope:
-        raise DesktopError("O pareamento mudou. Abra /usage novamente.")
+        raise DesktopError(f"O pareamento mudou. Abra {command_ref('usage')} novamente.")
 
 
 def catalog_path(scope, root=None):
@@ -134,8 +135,9 @@ async def account_emails(gate, owner, scope, accounts, visible, *, limits=None, 
                         emails[row.tag] = email
                     if limits is not None:
                         cached = display_cache.get(row.tag) if display_cache is not None else None
-                        if cached and time.monotonic() < cached[0] and all(
-                                not t or t > time.time() for t in (*cached[1].resets, cached[1].expiry, cached[1].target)):
+                        if (cached and time.monotonic() < cached[0]
+                                and all(not t or t > time.time() for t in (*cached[1].resets, cached[1].expiry))
+                                and (cached[1].overdue or not cached[1].target or cached[1].target > time.time())):
                             verify_scope(gate, owner, scope)
                             limits[row.tag] = cached[1]
                             return
@@ -149,7 +151,7 @@ async def account_emails(gate, owner, scope, accounts, visible, *, limits=None, 
 
     await asyncio.gather(*(read(row) for row in accounts if row.tag in visible and (row.profile_id or (desktop and row.tag == active))))
     if accounts != list_accounts(gate, owner, scope):
-        raise DesktopError("A lista de contas mudou. Abra /accounts novamente.")
+        raise DesktopError(f"A lista de contas mudou. Abra {command_ref('accounts')} novamente.")
     return emails
 
 
@@ -206,7 +208,7 @@ async def enroll(gate, owner, scope, *, from_telegram=False, confirm_local=False
     verify_scope(gate, owner, scope)
     browser = login_destinations().get(destination)
     if not browser:
-        raise DesktopError("Destino indisponível. Escolha novamente em /accounts.")
+        raise DesktopError(f"Destino indisponível. Escolha novamente em {command_ref('accounts')}.")
     request = (f"Abrir {browser} neste PC?"
                if destination != "copy" else
                "Substituir a área de transferência deste PC pelo link privado de login?\n\n"
@@ -246,7 +248,7 @@ async def enroll(gate, owner, scope, *, from_telegram=False, confirm_local=False
                 raise DesktopError("Cadastro cancelado no PC.")
             verify_scope(gate, owner, scope)
             if records.get(tag, {}).get("archived"):
-                raise DesktopError("Conta arquivada. Restaure em /accounts antes de reconectar.")
+                raise DesktopError(f"Conta arquivada. Restaure em {command_ref('accounts')} antes de reconectar.")
             previous = records.get(tag, {}).get("profile")
             records[tag] = {"profile": profile_id, "label": identity.label, "kind": identity.workspace_type}
             write_catalog(gate, owner, scope, records)
