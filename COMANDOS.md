@@ -170,7 +170,7 @@ Revise a conversão do horário de origem para o horário do PC, escolha **Sem m
 
 No chat privado do bot, acesse **/contas → Opções de contas → 🎯 Prazos de consumo → conta**. Todo o ajuste pode ser feito pelo Telegram com o bot em execução, sem abrir o painel do Windows ou confirmar no PC.
 
-- **📅 Data fixa** aceita uma data futura no horário do PC, por exemplo `21/12/2026 18:30`. Vale somente no ciclo atual. Se a data passar e houver saldo semanal, a conta mantém prioridade enquanto estiver disponível.
+- **📅 Data fixa** aceita uma data futura no horário do PC, por exemplo `21/12/2026 18:30`. Uma data futura permanece salva mesmo se o saldo zerar ou a cota renovar antes dela. Se a data passar e houver saldo semanal, a conta mantém prioridade enquanto estiver disponível.
 - Para recuperar um prazo apagado por uma versão anterior, selecione **📅 Data fixa** e digite novamente a última data e hora registradas para essa conta no ciclo atual. A recuperação exige uma amostra local dessa meta, saldo semanal e nenhuma outra meta ativa. A atualização por si só não restaura datas removidas.
 - **🔁 Antecipação recorrente** aceita de 1 a 167 horas. Envie `24` para antecipar a meta em um dia toda semana.
 - **Remover prazo** volta a usar a renovação real. Escolher outro modo substitui a meta. **Cancelar** preserva a anterior.

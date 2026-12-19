@@ -318,18 +318,39 @@ class Consumption(unittest.IsolatedAsyncioTestCase):
         with patch("time.time", return_value=bucket["primary"]["resetsAt"]):
             self.assertIsNone(current(*self.args, self.row.tag))
 
+    async def test_fixed_survives_zero_and_early_global_reset(self):
+        from core import reset_plan
+        now = int(time.time()) + 5
+        date = datetime.fromtimestamp(now + 86400).strftime(FORMAT)
+        own = configure(*self.args, self.row, None, "fixed", date)
+        week = self.b.data["rateLimitsByLimitId"]["codex"]["primary"]
+        week.update(resetsAt=now + 4*86400, usedPercent=100)
+
+        def read(delta):
+            return observed(*self.args, self.row.tag, self.b.data, now + delta)
+
+        self.assertFalse(read(0).eligible)
+        self.assertEqual(current(*self.args, self.row.tag), own)
+        forecast = reset_plan.save(*self.args, None, now + 7200, 30)
+        self.assertEqual(read(60).target, forecast["target"])
+        week.update(resetsAt=now + 7*86400, usedPercent=0)
+        self.assertEqual(read(120).target, own[1])
+        self.assertEqual(read(130).target, own[1])
+        self.assertEqual(read(7300).target, own[1])
+        self.assertEqual(current(*self.args, self.row.tag), own)
+
     async def test_fixed_and_recurring(self):
         now = int(time.time())
         week = self.b.data["rateLimitsByLimitId"]["codex"]["primary"]
         end = week["resetsAt"]
-        configure(*self.args, self.row, None, "fixed", datetime.fromtimestamp(end + 600).strftime(FORMAT))
+        plan = configure(*self.args, self.row, None, "fixed", datetime.fromtimestamp(end + 600).strftime(FORMAT))
         def read():
             return observed(*self.args, self.row.tag, self.b.data, now)
         self.assertEqual(read().target, end)
         week["resetsAt"] += 604800
-        self.assertEqual(read().target, end + 604800)
-        self.assertIsNone(current(*self.args, self.row.tag))
-        configure(*self.args, self.row, None, "lead", "24")
+        self.assertEqual(read().target, plan[1])
+        self.assertEqual(current(*self.args, self.row.tag), plan)
+        configure(*self.args, self.row, plan, "lead", "24")
         self.assertEqual(read().target, end + 604800 - 86400)
         week["resetsAt"] = now + 3600
         self.assertIn("vencido", read().risk)

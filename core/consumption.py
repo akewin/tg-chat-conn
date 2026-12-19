@@ -62,7 +62,7 @@ def record(gate, owner, scope, tag, now, root=None, *, with_reset=False):
             raise DesktopError("A assinatura da previsão não confere.")
         state = json.loads(row[0]) if row else {}
         if state.get("end") and state["end"] <= now:
-            _finish_cycle(state)
+            _finish_cycle(state, now)
             for key in ("end", "points"):
                 state.pop(key, None)
         cutoff = now - 14 * 86400
@@ -94,8 +94,10 @@ def record(gate, owner, scope, tag, now, root=None, *, with_reset=False):
             db.execute("INSERT OR REPLACE INTO pace VALUES (?,?,?)", (tag, payload, proof(payload)))
 
 
-def _finish_cycle(state):
-    if (state.get("plan") or [None])[0] == "fixed":
+def _finish_cycle(state, now):
+    # A data pertence à conta e pode ultrapassar a janela observada.
+    plan = state.get("plan")
+    if plan and plan[0] == "fixed" and plan[1] <= now:
         state.pop("plan")
     state.pop("notified", None)
     state.pop("notified_overdue", None)
@@ -189,12 +191,12 @@ def estimate(state, week, end, now, short=None):
     state["history"] = history
     if state.get("end") and abs(end - state["end"]) > 300:
         points = []
-        _finish_cycle(state)
+        _finish_cycle(state, now)
     plan = state.get("plan")
     if plan and plan[0] == "fixed":
         # Sem leitura na configuração, a primeira janela pode já pertencer a outra semana.
         prior_cycle = not state.get("end") and plan[1] <= end - 7 * 86400
-        if week == 0 or prior_cycle:
+        if plan[1] <= now and (week == 0 or prior_cycle):
             state.pop("plan")
             state.pop("notified_overdue", None)
     if points and week > points[-1][1]:

@@ -1,5 +1,10 @@
 # Telecode AI
 
+## 1.33.3 · Prazo individual após o reset
+
+- A conta mantém a data fixa futura mesmo ao zerar o saldo ou mudar de ciclo.
+- Se a previsão geral antecipar a meta, o prazo individual volta a valer quando a recarga antecipada for identificada na conta ou quando a previsão expirar.
+
 ## 1.33.2 · Histórico de conversas ramificadas
 
 - Ao abrir um alerta com uma conta autorizada no perfil isolado, o bot pode recuperar as origens arquivadas da conversa e repetir a leitura uma vez.
