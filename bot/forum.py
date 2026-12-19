@@ -385,7 +385,7 @@ class Forum:
             self.sessions[topic] = Topic(self, owner, group, topic, row)
         return self.sessions[topic]
 
-    def set_priority(self, owner, key, topic, version, enabled, *, saved=None, exhausted=False):
+    def set_priority(self, owner, key, topic, version, enabled, *, saved=None, exhausted=False, follow=False):
         """Alterar um único vínculo e invalidar painéis e confirmações da versão anterior."""
         row = self.binding(owner, key, topic, version)
         if row.get("desktop_mode"):
@@ -393,14 +393,20 @@ class Forum:
             raise DesktopError(instructions(FIXED))
         if self.desktop.exclusive(owner, row["saved"]["thread_id"]):
             raise DesktopError("🔒 A conta de uma conversa exclusiva não pode ser alterada.")
+        if saved is not None:
+            follow = row.get("follow_global", False)
         if (row.get("recovery") or (row.get("native_topic") and not self.desktop.isolated_topics) or self.group.get("migration")
                 or self.desktop.running or self.desktop.outbox.pending(row["saved"]["thread_id"])
                 or (saved is None and row.get("priority", False) == enabled
-                    and row.get("exhausted", False) == exhausted)
+                    and row.get("exhausted", False) == exhausted and row.get("follow_global", False) == follow)
                 or (saved is not None and (not enabled or not row.get("priority")
                     or any(saved[k] != row["saved"][k] for k in ("tree", "thread_id"))))):
             raise DesktopError("Vínculo alterado ou envio pendente. Confira /status.")
         updated = dict(row, version=secrets.token_hex(12), priority=enabled, exhausted=enabled and exhausted, saved=saved or row["saved"])
+        if enabled and follow:
+            updated["follow_global"] = True
+        else:
+            updated.pop("follow_global", None)
         self.save(owner, dict(self.group, topics={**self.group["topics"], str(topic): updated}))
         return self.session(owner, self.group, topic)
 
@@ -895,7 +901,9 @@ class Forum:
                 buttons.append(("👤 Atualizar conta",
                                 ("topics_preview", key, topic, row["version"])))
             account = labels.get(saved["account"], "Revogada")
-            if row.get("priority"):
+            if row.get("follow_global"):
+                account += " · 🌐 Global"
+            elif row.get("priority"):
                 account += " · 🔄 Ao esgotar" if row.get("exhausted") else " · ⚡ Prioridade automática"
             lines.append("👤 " + account)
             if not plain and name and title_forum(name) != label:

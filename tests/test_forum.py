@@ -2311,6 +2311,32 @@ class PersonalForum(unittest.IsolatedAsyncioTestCase):
         await self.callback(mid, code)
         return mid, code
 
+    async def test_global_topic_opt_in_and_reconfirm(self):
+        from core.telegram_settings import global_account, set_global_account
+        original = await self.create()
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        a, b = self.service.routes(42)
+        set_global_account(self.gate, 42, a, None)
+        self.assertIs(await original.prioritize(), original)
+        await self.group("/conta")
+        await self.topic_button("🌐 Seguir global")
+        await self.topic_button("✅ Seguir global")
+        source = await self.group("teste")
+        selected = self.forum.sessions[12]
+        self.assertEqual(selected.service.route, a)
+        self.assertEqual(selected.saved["tree"], original.saved["tree"])
+        nonce, mid = selected.pending[:2]
+        set_global_account(self.gate, 42, b, global_account(self.gate, 42, self.scope))
+        await self.callback(mid, "topic:" + nonce + ":send", source)
+        changed = self.forum.sessions[12]
+        self.assertEqual(changed.service.route, b)
+        self.assertIsNotNone(changed.pending)
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+        await self.group("/conta")
+        await self.topic_button("📌 Manter a conta atual")
+        self.assertFalse(self.forum.group["topics"]["12"].get("follow_global"))
+
     async def test_local_switch_on_exhaustion_and_fixed(self):
         first = await self.create()
         await self.service.permission(42, self.service.routes(42)[0], True)

@@ -31,7 +31,7 @@ class Topic:
         self.key, self.chat = group["key"], group["chat"]
         self.scope, self.version, self.saved = forum.scope, row["version"], row["saved"]
         self.tid = self.saved["thread_id"]
-        self.service = forum.desktop.topic_session(self.guard)
+        self.service = forum.desktop.topic_session(self.guard_send)
         self.service.configure_topic(row)
         self.bot = forum.bot
         self.view = self.name = self.pending = None
@@ -61,6 +61,13 @@ class Topic:
                 or snapshot(self.service, self.owner, self.scope, self.view) != self.saved):
             raise DesktopError(f"Vínculo alterado. Confira {command_ref('topics')}.")
         return row
+
+    async def guard_send(self):
+        row = await self.guard()
+        if row.get("follow_global"):
+            from core.conversation_routes import global_route
+            if self.service.route != global_route(self.service, self.owner):
+                raise DesktopError("Conta global alterada. Revise o envio.")
 
     async def guard(self):
         await self.forum.check(self.owner, self.key)
@@ -275,15 +282,23 @@ class Topic:
         expected, interaction = self.view, self.interaction
         try:
             async with asyncio.timeout(45):
-                exhausted = self.validate().get("exhausted", False)
+                row = self.validate()
+                follow = row.get("follow_global", False)
+                if follow and after_reply:
+                    return self
+                exhausted = row.get("exhausted", False)
                 result = await self.service.replacement(self.owner, expected, priority=not exhausted,
-                                                        exhausted=exhausted, after_reply=after_reply)
+                                                        exhausted=exhausted, after_reply=after_reply, follow=follow)
         except TimeoutError:
             raise DesktopError(f"Tempo esgotado ao verificar a prioridade. Confira {command_ref('usage')} e {command_ref('refresh')}.") from None
         if not result:
             return self
         route, view, name, balances, _ = result
         await self.guard()
+        if follow:
+            from core.conversation_routes import global_route
+            if route != global_route(self.service, self.owner):
+                raise DesktopError("Conta global alterada. Revise a conversa.")
         if self.pending or self.view != expected or self.watching or self.interaction != interaction:
             raise DesktopError(f"Conversa alterada. Use {command_ref('refresh')}.")
         probe = self.service.topic_session(None)
@@ -328,7 +343,8 @@ class Topic:
     async def confirm(self, text, source, *, changed, delivery):
         from core.prompt_usage import title
         from core.project_access import MODES, indicator
-        notice = ("⚡ A prioridade mudou. Confira a nova conta.\n\n" if changed else
+        notice = ("🌐 Conta global\n\n" if self.validate().get("follow_global") else
+                  "⚡ A prioridade mudou. Confira a nova conta.\n\n" if changed else
                   "🔄 Ao esgotar\n\n" if self.validate().get("exhausted") else
                   "⚡ Prioridade automática\n\n" if self.validate().get("priority") else "")
         if self.service.exclusive(self.owner, self.tid):

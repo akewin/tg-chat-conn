@@ -1147,6 +1147,33 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Esgotadas · 1", page)
         self.assertIn("Não verificadas · 1", page)
 
+    async def test_private_global_account(self):
+        from core.conversation_routes import global_route
+        from core.desktop_rpc import DesktopError
+        from core.telegram_settings import set_global_account, global_account
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        a, b = self.service.routes(42)
+        await self.enter()
+        page = await self.click(self.keys(await self.account_options())["🌐 Conta global"])
+        review = await self.click(self.keys(page)[a.title])
+        await self.click(self.keys(review)["✅ Definir conta global"])
+        self.assertEqual(global_route(self.service, 42), a)
+        self.assertEqual(self.service.route, b)
+        ask = await self.click(self.keys(await self.command("/refresh"))["🌐 Seguir global"])
+        await self.click(self.keys(ask)["✅ Seguir global"])
+        await self.command("pedido")
+        self.assertEqual(self.service.route, a)
+        view = self.ctx.user_data["link"]
+        self.service._check_private_global(42, a, view)
+        set_global_account(self.gate, 42, b, global_account(self.gate, 42, self.scope))
+        with self.assertRaises(DesktopError):
+            self.service._check_private_global(42, a, view)
+        await self.service.permission(42, b, False)
+        with self.assertRaises(DesktopError):
+            await self.service.replacement(42, view, priority=True, follow=True)
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+
     async def enable_priority(self):
         await self.service.permission(42, self.service.routes(42)[0], True)
         prompt = await self.click(self.keys(await self.enter())["⚡ Sempre usar a mais prioritária"])

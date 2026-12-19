@@ -187,6 +187,12 @@ A conta fica fixa no Telecode AI. A escolha manual, a prioridade por conversa e 
 
 Ao alterar o apelido pelo Telegram ou pelo Windows, o bot atualiza a conversa, os tópicos vinculados e os fixados correspondentes. Remover o apelido restaura o nome padrão da conta. Os identificadores e o histórico são mantidos. Se a conversa estiver em uso ou o Telegram não confirmar a alteração, o bot tenta de novo nos ciclos de sincronização usando o apelido mais recente.
 
+## Conta global
+
+No privado, abra **/contas → Opções de contas → 🌐 Conta global**, escolha o perfil e confirme. No tópico, use **/conta → 🌐 Seguir global**. No privado, abra a conversa em **/conversas** e toque em **🌐 Seguir global**. Confirme em cada conversa. A seleção do privado e os vínculos dos tópicos são independentes.
+
+Mudar a conta global só afeta os vínculos que você marcou. A conta exibida pode continuar sendo a anterior até o próximo pedido. O bot confere a autorização no projeto, o saldo e o histórico original antes de enviar. Se o destino mudar durante a revisão, confirme novamente. Sem acesso, o envio fica bloqueado. Para sair, toque em **📌 Manter a conta atual**. No privado volta a valer a regra do projeto.
+
 ## Prioridade por conversa
 
 No privado, escolha uma conta autorizada, abra a conversa em **/conversas** e toque em **⚡ Sempre usar a mais prioritária → ✅ Ativar nesta conversa**. Volte à conversa para escrever. No tópico, use **/conta** e confirme a preferência ali mesmo. Escolha uma conta para fixá-la, **Trocar ao esgotar** para manter a atual até zerar uma janela ou **Sempre usar a mais prioritária** para reavaliar a cada pedido. Somente contas autorizadas para o projeto participam. Conversas exclusivas permanecem fixas. No Windows, abra **Contas e tópicos** e use a opção da conversa privada atual ou do tópico selecionado.

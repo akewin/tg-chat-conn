@@ -11,7 +11,7 @@ from bot.selection import forget_route, remember, snapshot
 from bot.telegram_rich import DIVIDER
 from bot.private_menu import after_turn, pin_target, refresh_pin
 from core.conversation_lock import ConversationBusy
-from core.conversation_routes import project_key, verify_route
+from core.conversation_routes import global_route, project_key, verify_route
 from core.telegram_settings import copy_allowed, priority_thread, set_switch, switch_enabled
 from core.desktop_profiles import workspace_label
 from core.desktop_rpc import DesktopError
@@ -65,14 +65,67 @@ async def ranked_granted(context, forum, owner):
                   key=lambda r: (order_key(r.name, limits.get(r.tag), True), r.number))
 
 
-def uses_priority(service, owner, view, enabled=None):
+def uses_priority(service, owner, view, enabled=None, *, follow=False):
     row = service.route
     if not row or not view or view.stamp != (row.tag, service.session):
         if enabled is not None:
             raise DesktopError(f"A conta mudou. Use {command_ref('refresh')}.")
         return False
     return priority_thread(service.gate, owner, row.scope, row.project_key,
-                           snapshot(service, owner, row.scope, view), enabled)
+                           snapshot(service, owner, row.scope, view), enabled, follow=follow)
+
+
+async def global_menu(update, context, panel, page=0, previous=None, selected=None, confirmed=False):
+    from core.telegram_settings import global_account, global_ref, set_global_account
+    service, owner = context.bot_data["desktop"], update.effective_user.id
+    gate = service.gate
+    scope = scope_for(gate, owner)
+    ref = global_account(gate, owner, scope)
+    rows = service.routes(owner)
+    current = next((r for r in rows if global_ref(gate, owner, r) == ref), None)
+    name = current.title if current else "Indisponível" if ref else "Não definida"
+    text = f"🌐 Conta global\n\n👤 Atual · {name}"
+    if selected:
+        row, label = selected
+        verify_route(gate, owner, service.project, row, require_grant=False)
+        if previous != ref or label != row.title:
+            raise DesktopError("Seleção alterada. Confira a conta global.")
+        if confirmed:
+            set_global_account(gate, owner, row, ref)
+            return await panel(update, context, f"🌐 Conta global · {label}\n\n"
+                               "Vale no próximo pedido das conversas que seguem o padrão.", [ACCOUNTS, HOME])
+        return await panel(update, context, text + f"\n\nUsar {label} como conta global?\n\n"
+                           "Somente conversas marcadas em qualquer projeto seguirão esta conta. "
+                           "O próximo envio poderá compartilhar o histórico original. Sem autorização no projeto, o envio será bloqueado.",
+                           [("✅ Definir conta global", ("global_account", page, ref, selected, True)), ACCOUNTS])
+    text += ("\n\nMarque 🌐 Seguir global na conversa privada ou use " + command_ref("account") +
+             " no tópico. Contas fixas e outros modos ficam como estão.")
+    buttons = [(r.title, ("global_account", page, ref, (r, r.title))) for r in rows[page*6:page*6+6] if r != current]
+    if page:
+        buttons.append(("⬅️ Anteriores", ("global_account", page-1)))
+    if (page+1)*6 < len(rows):
+        buttons.append(("➡️ Próximas", ("global_account", page+1)))
+    return await panel(update, context, text, buttons + [ACCOUNTS, HOME])
+
+
+async def follow_setting(update, context, panel, view, selected=None):
+    service, owner = context.bot_data["desktop"], update.effective_user.id
+    target = global_route(service, owner)
+    if (context.user_data.get("link") != view or context.user_data.get("selected") != view.thread_id
+            or not service.route or view.stamp != (service.route.tag, service.session) or service.running
+            or service.outbox.pending(view.thread_id) or uses_priority(service, owner, view, follow=True)):
+        raise DesktopError("Conversa alterada ou ocupada.")
+    back = ("🔄 Voltar à conversa", ("read", view.thread_id, None, 0, view))
+    context.user_data.pop("target", None)
+    if selected is None:
+        return await panel(update, context, f"🌐 Seguir global · {target.title}\n\n"
+                           "O próximo envio poderá compartilhar o histórico com esta conta. "
+                           "Mudanças no padrão global também valem para esta conversa.",
+                           [("✅ Seguir global", ("follow_global", view, (target, target.title))), back])
+    if selected != (target, target.title):
+        raise DesktopError("Conta global alterada. Confira novamente.")
+    uses_priority(service, owner, view, True, follow=True)
+    return await panel(update, context, f"🌐 Seguindo a conta global · {target.title}", [back, ACCOUNTS])
 
 
 async def priority_setting(update, context, panel, view, enabled, confirmed=False):
@@ -87,9 +140,12 @@ async def priority_setting(update, context, panel, view, enabled, confirmed=Fals
     if enabled and not confirmed:
         return await panel(update, context, f"💬 {state['active_name'][:70]}\n\n{PRIORITY_INFO}",
                            [("✅ Ativar nesta conversa", ("priority", view, True, True)), back])
+    was_global = uses_priority(service, owner, view, follow=True)
     uses_priority(service, owner, view, enabled)
     text = ("⚡ Prioridade automática ativa. A conta será conferida antes do próximo envio." if enabled else
             f"📌 Prioridade automática desativada. Volta a valer a regra do projeto em {command_ref('accounts')}.")
+    if was_global:
+        text = "📌 Esta conversa deixou de seguir a conta global. Volta a valer a regra do projeto."
     return await panel(update, context, text, [back, ACCOUNTS])
 
 
@@ -120,6 +176,7 @@ async def show_routes(update, context, page, panel, *, permissions=False):
         lines.append("🔁 Troca automática · " + ("ativa" if enabled else "desativada") + " · ao esgotar no projeto")
         if active:
             lines.extend(["", "💬 " + context.user_data.get("active_name", "")[:60],
+                          "🌐 Seguir global" if uses_priority(service, owner, previous, follow=True) else
                           "⚡ Prioridade automática · antes e depois de cada pedido"])
         elif enabled and not (previous and service.exclusive(owner, previous.thread_id)):
             if selected:
@@ -193,6 +250,7 @@ async def account_options(update, context, panel, page):
     archived = archived_routes(service, owner)
     buttons = [button for button in account_tools(service, owner) if button[1][0] != "login_options"]
     if rows:
+        buttons.append(("🌐 Conta global", ("global_account",)))
         buttons.append(("⏱️ Ciclos de 5h", ("cycles",)))
         buttons.extend([PRIVATE, ("🔐 Permissões do projeto", ("permissions", 0))])
     if rows or archived:
@@ -285,17 +343,21 @@ async def auto_switch(context, owner, revision, *, interaction=None):
     state = context.user_data
     source = service.route
     priority = uses_priority(service, owner, revision)
+    follow = priority and uses_priority(service, owner, revision, follow=True)
+    if follow and interaction is not None:
+        return None
     try:
         async with asyncio.timeout(45):
             result = await service.replacement(owner, revision, after_reply=interaction is not None,
-                                               priority=priority)
+                                               priority=priority, follow=follow)
     except TimeoutError:
         raise DesktopError(f"Tempo esgotado ao conferir contas. Nada enviado. Use {command_ref('refresh')}.") from None
     if not result or (interaction is not None and context.bot_data.get("interaction") is not interaction):
         return None
     row, view, title, balances, reason = result
     if (state.get("link") != revision or state.get("selected") != view.thread_id
-            or priority != uses_priority(service, owner, revision)):
+            or priority != uses_priority(service, owner, revision)
+            or follow != uses_priority(service, owner, revision, follow=True)):
         raise DesktopError(f"A conversa mudou. Use {command_ref('refresh')}.")
     service.route, service.session = row, view.stamp[1]
     previous = state.copy()
@@ -315,6 +377,8 @@ async def auto_switch(context, owner, revision, *, interaction=None):
         raise
     await refresh_pin(context, owner, target=pin_target(context, owner), balances=balances)
     verify_scope(service.gate, owner, row.scope)
+    if reason == "global":
+        return f"🌐 Conta global\n{source.title} → {row.title}"
     if reason == "priority":
         return f"⚡ Prioridade de uso\n{source.title} → {row.title}"
     return f"🔁 Limite {reason} atingido\n{source.title} → {row.title}"

@@ -153,11 +153,22 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
         return ("group_account", chat, topic, version, *args)
 
     mode = ("exhausted" if row.get("exhausted") else "priority") if row.get("priority") else "fixed"
+    if row.get("follow_global"):
+        mode = "global"
     modes = {
         "fixed": (PRIORITY_OFF, "Usa esta conta até você trocar manualmente."),
         "priority": (PRIORITY_ON, "A cada pedido, escolhe a conta mais prioritária com saldo."),
         "exhausted": ("🔄 Trocar ao esgotar", "Só troca se o saldo de 5h ou semanal zerar."),
     }
+    from core.conversation_routes import global_route
+    from core.telegram_settings import global_account
+    configured = global_account(forum.gate, owner, forum.scope)
+    if mode == "global" or configured:
+        try:
+            target = global_route(forum.desktop, owner).title
+        except DesktopError:
+            target = "indisponível neste projeto"
+        modes["global"] = ("🌐 Seguir global", f"Usa a conta definida no privado · {target}.")
     active = "📌 Conta fixa" if mode == "fixed" else modes[mode][0]
     heading += f"\n\n✅ Modo atual\n{active}\n{modes[mode][1]}"
     if route is None:
@@ -171,6 +182,8 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
                 if value != mode:
                     heading += f"\n\n{label}\n{explanation}"
                     alternatives.append((label, action(page, value)))
+            if not configured:
+                heading += "\n\n🌐 Para seguir uma conta global, defina-a no privado em " + command_ref("accounts") + " → Opções de contas."
             buttons = alternatives + buttons
         if page:
             buttons.append(("Anteriores", action(page-1)))
@@ -182,10 +195,21 @@ async def choose(update, context, chat, topic, version, page=0, route=None, conf
         if row.get("native_topic") and not forum.desktop.isolated_topics:
             hint += "\n🔒 A recuperação exige a sessão original. Prioridade automática indisponível."
         return await render(update, context, heading + "\n\n" + hint, buttons + [HOME])
-    if route in ("priority", "fixed", "exhausted"):
+    if route in ("priority", "fixed", "exhausted", "global"):
         if not current or mode == route:
             raise DesktopError(instructions(STALE))
         enabled = route != "fixed"
+        if route == "global":
+            target = global_route(forum.desktop, owner)
+            if confirmed is None:
+                return await render(update, context, heading + f"\n\n🌐 Seguir global · {target.title}\n"
+                                    "Mudanças no privado valerão no próximo pedido. O contexto original poderá "
+                                    "ser enviado à conta global autorizada neste projeto.",
+                                    [("✅ Seguir global", action(page, route, (target, target.title))), ("Cancelar", ("home",))])
+            if confirmed != (target, target.title):
+                raise DesktopError(instructions(STALE))
+            forum.set_priority(owner, key, topic, version, True, follow=True)
+            return await render(update, context, f"🌐 Seguindo a conta global no próximo pedido · {target.title}", [HOME])
         if enabled and confirmed is None:
             info = (PRIORITY_INFO if route == "priority" else
                     "🔄 Ao esgotar o limite de 5h ou semanal, usar a conta autorizada mais prioritária com saldo.")

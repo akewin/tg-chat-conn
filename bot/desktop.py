@@ -276,8 +276,14 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
     elif account_mode and not choose_account and not cursor and not receipt:
         active = uses_priority(service, update.effective_user.id, revision)
         buttons.append((PRIORITY_OFF if active else PRIORITY_ON, ("priority", revision, not active)))
-        if active:
-            title += "\n⚡ Prioridade automática"
+        from core.telegram_settings import global_account
+        if active and uses_priority(service, update.effective_user.id, revision, follow=True):
+            title += "\n🌐 Seguir global"
+        else:
+            if active:
+                title += "\n⚡ Prioridade automática"
+            if global_account(service.gate, update.effective_user.id, service.route.scope):
+                buttons.append(("🌐 Seguir global", ("follow_global", revision)))
     if not choose_account:
         buttons.append(ACCOUNTS)
     elif revision.availability != "available":
@@ -765,6 +771,10 @@ async def dispatch(update, context):
         if action == "exclusive" and isinstance(service, AccountDesktop):
             from bot.exclusive import menu
             return await menu(update, context, *args)
+        if action in ("global_account", "follow_global") and isinstance(service, AccountDesktop):
+            from bot.conversation_accounts import global_menu, follow_setting
+            callback = global_menu if action == "global_account" else follow_setting
+            return await callback(update, context, panel, *args)
         if action == "priority" and isinstance(service, AccountDesktop):
             return await priority_setting(update, context, panel, *args)
         if action in ("switch", "switch_confirm") and isinstance(service, AccountDesktop):

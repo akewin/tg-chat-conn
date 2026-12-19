@@ -177,6 +177,8 @@ Digite `/` no grupo privado autorizado. Para mudar o [idioma das sugestões e da
 
 Para trocar de conta, use **/conta** na conversa vinculada, escolha uma conta já autorizada no projeto e confirme. O bot verifica a árvore do histórico original e altera apenas aquele vínculo. A troca preserva a seleção privada, as outras conversas, a conta de sincronização e o Desktop. O próximo envio confirmado poderá compartilhar o histórico com a conta escolhida. A administração global permanece no privado em **/contas**.
 
+Use **/conta → 🌐 Seguir global** para acompanhar a [conta definida no privado](COMANDOS.md#conta-global). Cada tópico exige adesão explícita. A mudança vale no próximo pedido e preserva os demais modos.
+
 Em **/conta**, as alternativas autorizadas aparecem em ordem de prioridade. Escolha **⚡ Sempre usar a mais prioritária** no tópico para [reavaliar a conta a cada pedido](COMANDOS.md#prioridade-por-conversa). Essa preferência pertence só ao vínculo selecionado. Use **📌 Manter a conta atual** ou escolha outra conta manualmente para voltar ao modo fixo. Use **🔄 Trocar ao esgotar** para mudar somente quando uma das janelas estiver zerada. A troca é avaliada entre pedidos, nunca durante um turno. O bot não repete pedidos automaticamente. Históricos pendentes precisam concluir a verificação antes da troca.
 
 ### Históricos recuperados no Windows
