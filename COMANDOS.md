@@ -164,9 +164,9 @@ Antes de arquivar ou remover, conclua os envios, troque a conta dos tópicos vin
 
 ## Prazo de consumo
 
-**🌐 Reset geral** fica no privado em **/contas → Opções de contas → 🎯 Prazos de consumo**. Toque em **Definir previsão**, informe uma data futura no formato `DD/MM/AAAA HH:MM` do PC ou com ` UTC` no final. Também é possível colar no editor um aviso com uma única marca como `Codex reset by Dec 20, 00:00 UTC`. Sem ano, o horário deve estar nos próximos sete dias. O bot não abre links nem usa o percentual de confiança para tomar decisões.
+**🌐 Reset geral** fica no privado em **/contas → Opções de contas → 🎯 Prazos de consumo**. Toque em **Definir previsão**, informe uma data futura no formato `DD/MM/AAAA HH:MM` do PC ou acrescente `UTC`, `PST`, `PDT` ou `PT`. Também é possível colar no editor um aviso como `tomorrow by 4pm PST` ou `Codex reset by Dec 20, 00:00 UTC`. Sem ano, o horário deve estar nos próximos sete dias. O bot não abre links nem usa o percentual de confiança para tomar decisões.
 
-Revise a conversão de UTC para o horário do PC, escolha **Sem margem**, **30**, **60** ou **120 minutos** de antecipação e toque em **Aplicar a todas**. Confira o resultado em /limites. Para cancelar uma previsão já aplicada, use **Remover previsão → Confirmar remoção**. Só há uma previsão ativa por pareamento e ela não substitui os prazos individuais. Veja as [regras do prazo geral](LIMITES.md#prazo-geral-para-reset-previsto).
+Revise a conversão do horário de origem para o horário do PC, escolha **Sem margem**, **30**, **60** ou **120 minutos** de antecipação e toque em **Aplicar a todas**. Confira o resultado em /limites. Para cancelar uma previsão já aplicada, use **Remover previsão → Confirmar remoção**. Só há uma previsão ativa por pareamento e ela não substitui os prazos individuais. Veja as [regras do prazo geral](LIMITES.md#prazo-geral-para-reset-previsto).
 
 No chat privado do bot, acesse **/contas → Opções de contas → 🎯 Prazos de consumo → conta**. Todo o ajuste pode ser feito pelo Telegram com o bot em execução, sem abrir o painel do Windows ou confirmar no PC.
 

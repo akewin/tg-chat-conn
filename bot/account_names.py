@@ -104,7 +104,7 @@ async def finish_alias(update, context, panel, scope, row, text=None):
                 [("✏️ Outros apelidos", ("aliases",)), ACCOUNTS, HOME])
 
 
-async def shared_deadline(update, context, panel, scope, expected, action, stamp=None, minutes=0):
+async def shared_deadline(update, context, panel, scope, expected, action, stamp=None, minutes=0, source=""):
     gate = context.bot_data["desktop"].gate
     owner = update.effective_user.id
     cancel = ("Cancelar", ("deadlines",))
@@ -122,8 +122,8 @@ async def shared_deadline(update, context, panel, scope, expected, action, stamp
                                "A meta individual mais próxima continua valendo. Nenhum crédito será usado.",
                                buttons + [("Voltar", ("deadlines",))])
         if action == "edit":
-            await panel(update, context, header + "Envie a data no horário do PC (DD/MM/AAAA HH:MM) ou acrescente UTC. "
-                        "Também pode colar o alerta com “Codex reset by Dec 20, 00:00 UTC”.\n\n"
+            await panel(update, context, header + "Envie DD/MM/AAAA HH:MM no horário do PC ou indique UTC, PST, PDT ou PT. "
+                        "Também pode colar o alerta, por exemplo “Reset landing tomorrow by 4pm PST”.\n\n"
                         "Responda em até 5 minutos. O bot não abre links nem envia o aviso ao Codex.", [cancel])
             context.user_data["editing_deadline"] = scope, None, "shared", expected, time.monotonic() + EDIT_SECONDS
             return
@@ -133,16 +133,14 @@ async def shared_deadline(update, context, panel, scope, expected, action, stamp
         if action == "review":
             now = time.time()
             if isinstance(stamp, str):
-                stamp = reset_plan.parse_time(stamp, now)
-            event = dict(until=stamp, target=stamp-minutes*60)
+                stamp, source = reset_plan.interpret(stamp, now)
             buttons = [("✅ Aplicar a todas", ("reset_plan", scope, expected, "save", stamp, minutes))]
             for margin in (0, 30, 60, 120):
                 if stamp - margin*60 > now:
                     label = f"Antecipar {margin} min" if margin else "Sem margem"
                     buttons.append((("✓ " if minutes == margin else "") + label,
-                                    ("reset_plan", scope, expected, "review", stamp, margin)))
-            return await panel(update, context, header + reset_plan.summary(event)
-                               + time.strftime("\nHorário UTC · %d/%m/%Y %H:%M", time.gmtime(stamp))
+                                    ("reset_plan", scope, expected, "review", stamp, margin, source)))
+            return await panel(update, context, header + reset_plan.preview(stamp, minutes, source)
                                + "\n\n⚠️ Previsão sem garantia. A meta termina no horário previsto, mesmo sem reset. "
                                "A renovação real e as metas individuais ficam preservadas.", buttons + [cancel])
         if action != "save":

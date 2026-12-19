@@ -583,12 +583,13 @@ namespace Telecode {
             };
             Bind("ClearForecast",()=>Change("forecast_clear","",null,null,
                 "Remover a previsão geral e manter os prazos individuais?"));
-            Bind("SaveForecast",()=>{
+            Bind("SaveForecast",async ()=>{
                 var date = Input("ForecastTime");
                 var margin = new []{0,30,60,120}[Math.Max(0,ListBoxFor("ForecastMargin").SelectedIndex)];
-                return Change("forecast_set",date+"|"+margin,null,null,
-                    "Aplicar a todas as contas ativas, inclusive futuras, em todos os projetos?\n\n" +
-                    "Reset previsto · "+date+"\nAntecipação · "+margin+" min\n\n" +
+                var review = await Admin("forecast_preview", date+"|"+margin);
+                if (review == null || String.IsNullOrEmpty(review.cursor)) return;
+                await Change("forecast_set",review.cursor,null,null,
+                    review.summary+"\n\nAplicar a todas as contas ativas, inclusive futuras, em todos os projetos?\n\n" +
                     "A previsão substitui a anterior e expira no horário informado. Prazos individuais anteriores prevalecem.");
             });
             Bind("SaveDeadline",()=>Change("deadline",Input("Deadline"),Selected("AccountList")));

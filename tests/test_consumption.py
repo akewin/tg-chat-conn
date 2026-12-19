@@ -42,6 +42,12 @@ class Consumption(unittest.IsolatedAsyncioTestCase):
             return await self.click(self.keys(page)["🌐 Reset geral"])
         page = await menu_page()
         await self.click(self.keys(page)["📅 Definir previsão"])
+        pending = await self.command("Reset landing tomorrow by 4pm PST")
+        self.assertIn("PST", pending.args[0])
+        self.assertIn("Horário local do PC", pending.args[0])
+        await self.click(self.keys(pending)["Cancelar"])
+        self.assertIsNone(reset_plan.read(*self.args))
+        await self.click(self.keys(await menu_page())["📅 Definir previsão"])
         stamp = (int(time.time()) // 60 + 240) * 60
         text = time.strftime(FORMAT + " UTC", time.gmtime(stamp))
         review = await self.command(text)
@@ -59,6 +65,29 @@ class Consumption(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(reset_plan.read(*self.args))
         self.b.start_turn.assert_not_called()
 
+    def test_pacific_forecasts(self):
+        from core.reset_plan import interpret, parse_time
+        from datetime import timezone
+        def utc(month, day, hour=0):
+            return datetime(2026, month, day, hour, tzinfo=timezone.utc).timestamp()
+        now = utc(12, 19, 2)  # Ainda é dia 18 no Pacífico.
+        for phrase in ("Reset landing tomorrow by 4pm PST.", "amanhã às 16h PT",
+                       "19/12/2026 16:00 PST", "December 19, 2026 at 4 PM PT"):
+            self.assertEqual(parse_time(phrase, now), utc(12, 20))
+        self.assertEqual(parse_time("hoje às 7pm PST", now), utc(12, 19, 3))
+        self.assertEqual(parse_time("today at 12pm PDT", utc(7, 1, 9)), utc(7, 1, 19))
+        self.assertEqual(parse_time("tomorrow at 12am PT", utc(7, 1, 9)), utc(7, 2, 7))
+        text = ("⚠️ 93% chance of a Codex reset by Dec 20, 00:00 UTC\n"
+                "Reset landing tomorrow by 4pm PST. Merry GPT-6.3 Astra. https://example.pt/")
+        stamp, source = interpret(text, utc(12, 19, 18))
+        self.assertEqual(stamp, utc(12, 20))
+        self.assertIn("data explícita", source)
+        self.assertNotIn("https", source)
+        for invalid in ("08/03/2026 02:30 PT", "01/11/2026 01:30 PT", "today by 13pm PDT",
+                        "tomorrow at 4pm PST or today at 4pm PT", "today at 4pm UTC+3"):
+            with self.assertRaises(DesktopError):
+                parse_time(invalid, utc(1, 1, 9))
+
     def test_announcement_parser(self):
         from core.reset_plan import parse_time
         from datetime import timezone
@@ -67,7 +96,7 @@ class Consumption(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(parse_time(text, stamp-7200), stamp)
         self.assertEqual(parse_time("20/12/2026 00:00 UTC", stamp-7200), stamp)
         self.assertEqual(parse_time("Codex reset by Jan 1, 00:00 UTC", stamp+11*86400), stamp+12*86400)
-        for invalid in (text+text, "https://example.invalid", "tomorrow by 4pm PST", "35/12/2026 12:00"):
+        for invalid in (text+text, "https://example.invalid", "tomorrow by 4pm EST", "35/12/2026 12:00"):
             with self.assertRaises(DesktopError):
                 parse_time(invalid, stamp-7200)
         with self.assertRaises(DesktopError):

@@ -182,6 +182,15 @@ async def manage(req):
         except DesktopError as exc:
             raise PanelError(str(exc)) from None
         return dict(message="Alteração salva.")
+    if action == "forecast_preview":
+        date, _, margin = data.get("value", "").rpartition("|")
+        require(margin in ("0", "30", "60", "120"))
+        try:
+            stamp, source = reset_plan.interpret(date, time.time())
+            return dict(summary=reset_plan.preview(stamp, int(margin), source),
+                        cursor=time.strftime("%d/%m/%Y %H:%M UTC", time.gmtime(stamp)) + "|" + margin)
+        except DesktopError as exc:
+            raise PanelError(str(exc)) from None
     if action == "limits":
         if not accounts:
             return dict(ranking=[], limits=[])

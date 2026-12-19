@@ -88,6 +88,10 @@ A sobra prevista usa o ritmo dinâmico abaixo, com referência inicial de 48h e 
 
 ### Prazo geral para reset previsto
 
+No Telegram privado e no Windows, cole o aviso ou digite a data e a hora. PST usa UTC−8 e PDT usa UTC−7. PT segue o horário de Los Angeles na data indicada. Para horas repetidas ou inexistentes durante as mudanças de horário, informe PST, PDT ou UTC.
+
+“Hoje” e “amanhã” (também “today” e “tomorrow”) usam a data no fuso indicado no momento da leitura. Confira a data ao colar avisos antigos. Se houver uma data explícita junto de uma referência relativa, a explícita prevalece. Por exemplo, `Dec 20, 00:00 UTC` equivale a 19/12 às 21h em Brasília em 2026. Duas datas explícitas exigem escolher uma. Revise a origem, UTC e o horário local antes de confirmar. A confirmação mantém o instante da prévia mesmo que o dia mude.
+
 Uma previsão é uma meta de planejamento, sem garantia de recarga. Ela vale até o instante previsto para todas as contas ativas do pareamento, inclusive as ativadas nesse período, em todos os projetos. Contas sem leitura semanal válida não recebem projeções. A previsão não concede acesso a contas, não ativa a troca automática e não cria tarefas.
 
 A prioridade, as metas de consumo, os gráficos de ritmo e os alertas usam o prazo mais próximo entre a renovação semanal, a meta individual e o horário previsto menos a margem escolhida. Se ainda houver saldo quando a margem começar, a meta geral fica vencida até o horário previsto. Depois, as contas seguem suas próprias metas e renovações, mesmo se o anúncio não se concretizar.

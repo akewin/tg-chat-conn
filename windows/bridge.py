@@ -211,6 +211,8 @@ def main():
         from bot.desktop import build_desktop_application
         from bot.topic_lifecycle import step as sync_topic_state
         assert callable(sync_topic_state)
+        from zoneinfo import ZoneInfo
+        assert ZoneInfo("America/Los_Angeles")
         from core.account_desktop import AccountDesktop
         from core.desktop_outbox import Outbox
         from config import DATA_DIR
@@ -270,7 +272,7 @@ def main():
     if action == "admin":
         from bot.windows_admin import manage, PanelError
         from core.desktop_rpc import DesktopError
-        write = req["options"]["op"] not in ("panel", "limits", "chats", "charts", "models", "performance")
+        write = req["options"]["op"] not in ("panel", "limits", "chats", "charts", "models", "performance", "forecast_preview")
         if write and not acquire_single_instance():
             return emit("DUPLICATE")
         try:

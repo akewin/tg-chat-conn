@@ -64,6 +64,15 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         await self.call("cycle_remove", updated)
         self.assertFalse((await self.call("panel"))["rows"][0]["cycle"])
 
+    async def test_forecast_preview_before_confirmation(self):
+        panel = await self.call("panel")
+        preview = await self.call("forecast_preview", panel, "tomorrow by 4pm PST|60")
+        self.assertIn("PST", preview["summary"])
+        self.assertTrue(preview["cursor"].endswith("00:00 UTC|60"))
+        self.assertFalse((await self.call("panel"))["hasForecast"])
+        await self.call("forecast_set", panel, preview["cursor"])
+        self.assertIn((await self.call("panel"))["forecast"], preview["summary"])
+
     async def test_forecast_rejects_stale_revision(self):
         import time
         panel = await self.call("panel")

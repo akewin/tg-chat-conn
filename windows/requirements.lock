@@ -19,3 +19,4 @@ urllib3==2.8.0
 wsproto==1.3.2
 yarl==1.25.1
 pillow==13.0.0
+tzdata==2026.6

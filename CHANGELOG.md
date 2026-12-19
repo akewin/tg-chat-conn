@@ -1,5 +1,10 @@
 # Telecode AI
 
+## 1.33.1 · Horário do Pacífico no reset geral
+
+- Cole o anúncio no Telegram privado ou no Windows. O editor entende expressões como “tomorrow by 4pm PST” e “amanhã às 16h PT”.
+- Confira a origem, o horário UTC e a conversão para o PC antes de aplicar a meta. Em horários ambíguos de PT, informe PST, PDT ou UTC.
+
 ## 1.33.0 · Prazo geral para reset previsto
 
 - Defina uma meta temporária para todas as contas pelo Telegram ou pelo Windows. Antecipe o consumo em 30, 60 ou 120 minutos se desejar.
