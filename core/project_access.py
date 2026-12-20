@@ -124,7 +124,9 @@ def browse(root, op, name, args):
         lines = read(resolve(root, name)).splitlines(keepends=True)
         start = args.get("line", 1)
         require(type(start) is int and start >= 1)
-        return "".join(lines[start-1:start+199])[:12000]
+        count = args.get("count", 200)
+        require(type(count) is int and 1 <= count <= 200)
+        return "".join(lines[start-1:start-1+count])[:12000]
     location = resolve(root, name, directory=True)
     term = args.get("text")
     require(op == "list" or (isinstance(term, str) and 1 <= len(term) <= 150))
@@ -182,7 +184,47 @@ def review_pages(preview):
     return pages
 
 
+def grouped_plan(root, name, args):
+    edits = args["edits"]
+    require(set(args) == {"op", "path", "edits"} and args["op"] == "replace"
+            and isinstance(edits, list) and 2 <= len(edits) <= 8 and isinstance(name, str))
+    parts = []
+    size = len(name)
+    for pair in edits:
+        require(isinstance(pair, dict) and set(pair) == {"old", "text"}
+                and all(isinstance(value, str) for value in pair.values()))
+        size += len(pair["old"]) + len(pair["text"])
+        if size > 16000:
+            raise EditError("edit_size")
+        # Every fragment is checked against the same original, never against a prior edit.
+        path, before, changed, preview = plan(root, "replace", name, pair)
+        if parts and before != original:
+            raise EditError("edit_changed")
+        original = before
+        old = pair["old"]
+        if "\r\n" in before:
+            old = old.replace("\r\n", "\n").replace("\n", "\r\n")
+        start = before.index(old)
+        end = start + len(old)
+        parts.append((start, end, changed[start:len(changed)-(len(before)-end)], preview))
+    parts.sort()
+    after = original
+    boundary = len(original)
+    for start, end, replacement, _ in reversed(parts):
+        if end > boundary:
+            raise EditError("edit_overlap")
+        after = after[:start] + replacement + after[end:]
+        boundary = start
+    require(len(after.encode()) <= 512000 and after != original)
+    safe(after)
+    preview = f"{name} · {len(parts)} alterações em uma gravação\n" + "\n\n".join(p[3] for p in parts)
+    review_pages(preview)
+    return path, original, after, preview
+
+
 def plan(root, op, name, args):
+    if "edits" in args:
+        return grouped_plan(root, name, args)
     new = op == "create"
     path = resolve(root, name, new=new)
     require(path.name.lower() not in {"agents.md", "claude.md", "conftest.py"})

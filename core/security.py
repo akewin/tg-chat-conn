@@ -14,6 +14,7 @@ EDIT_ERRORS = {
     "remote_watch": "Não foi possível monitorar a pasta. Comando bloqueado.",
     "remote_no": "Comando recusado pelo usuário. Nada executado.",
     "remote_changed": "Projeto ou comando alterado durante a revisão. Nada executado.",
+    "edit_overlap": "As substituições se sobrepõem no arquivo original. Nada gravado.",
     "edit_size": "Edição acima de 16.000 caracteres no total de caminho, trecho original e substituição.",
     "edit_pages": "Prévia acima de 16 partes.",
     "edit_missing": "Trecho original não encontrado.",

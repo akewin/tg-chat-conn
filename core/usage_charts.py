@@ -77,7 +77,10 @@ def render(data, mode=0, account="all", days=14):
         rows = [r for r in rows if r[0].date() >= start]
     name = "Todas as contas" if account == "all" else labels.get(account, UNKNOWN)
     total, inputs, cached, outputs, reasoning = [sum(r[i] for r in rows) for i in range(5, 10)]
-    image = Image.new("RGB", (1200, 1150), "#f0f5fa")
+    cycles = [event for tag, log in data.get("cycles", {}).items() if account in ("all", tag)
+              for event in log if start <= datetime.fromtimestamp(event["at"]).date() <= now.date()]
+    show_cycles = mode < 7 and bool(cycles)
+    image = Image.new("RGB", (1200, 1200 if show_cycles else 1150), "#f0f5fa")
     pen = ImageDraw.Draw(image)
 
     def text(x, y, value, size=25, color=INK, bold=False, width=1100, anchor="lm"):
@@ -494,6 +497,10 @@ def render(data, mode=0, account="all", days=14):
     if mode < 7:
         text(50, 1120, f"Confirmada · {number(total-missing-estimated)}    Estimada · {number(estimated)}    "
              f"Desconhecida · {number(missing)}", 21, NOTE, width=1100)
+    if show_cycles:
+        measured = [e["tokens"] for e in cycles if e.get("tokens") is not None]
+        text(50, 1163, f"Ciclos de 5h das contas · {number(sum(measured))} tokens fora do total do projeto"
+             f" · {len(measured)}/{len(cycles)} medidos", 22, INK, True)
     output = BytesIO()
     image.save(output, format="PNG")
     return output.getvalue()

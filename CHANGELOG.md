@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.36.0 · Eficiência por pedido
+
+- Confira medições, ações de ferramentas e origem do modelo no painel de consumo. Os gráficos de tokens separam os ciclos automáticos.
+- O bot preserva o modelo e esforço informados pela conversa, respeita escolhas explícitas e aproveita os resumos públicos já disponíveis.
+- A ferramenta permite leituras menores e várias substituições no mesmo arquivo com uma revisão completa.
+
 ## 1.35.0 · Desenvolvimento remoto
 
 - Ative por projeto no Windows para aprovar verificações, builds e commits pelo Telegram. O nível Restrito mantém a confirmação de comandos no PC.

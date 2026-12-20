@@ -289,7 +289,10 @@ async def run_profile(home, client_type, *, conversation=False, native=False, pr
             raise DesktopError("Índice local de conversas incompatível ou indisponível.")
         env["CODEX_SQLITE_HOME"] = str(desktop)
         command.extend(["-c", 'web_search="disabled"', "-c", "features.apps=false",
-                        "-c", "features.memories=false", "-c", "features.shell_tool=false"])
+                        "-c", "features.memories=false", "-c", "features.shell_tool=false",
+                        "-c", "features.view_image=false",
+                        "-c", "features.image_generation=false", "-c", "features.computer_use=false",
+                        "-c", "features.browser_use=false", "-c", "features.unified_exec=false"])
     if project_channel:
         from core.project_channel import options
         if not conversation:

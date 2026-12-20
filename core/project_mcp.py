@@ -5,14 +5,14 @@ import socket
 import sys
 
 OPS = ["list", "read", "search", "replace", "create", "check", "commit"]
-DESCRIPTION = ("Project-relative paths. list(path=directory or empty), read(path, line=1), "
-               "search(path=directory or empty, text=literal).")
+DESCRIPTION = ("Local project access via MCP independent of shell. Relative paths. list(path), read(path,line=1,count=200), "
+               "search(path,text=literal). Empty path=root.")
 if os.environ.get("TC_LEVEL") in ("2", "3"):
-    DESCRIPTION += (" replace(path, old=exact unique fragment, text=replacement), create(path,text). "
-                    "Edit limit: 16000 characters combined (path + old + text). "
-                    "Each edit requires single-use approval. Reviews are paginated. "
-                    "check(text=python-test, python-build, dotnet-test, dotnet-build, npm-test, npm-build or git-check), "
-                    "commit(text=message, only tracked files changed in this turn). "
+    DESCRIPTION += (" replace(path,old=unique,text) or replace(path,edits=[{old,text},...]) for 2-8 disjoint edits. create(path,text). "
+                    "16000 chars total. "
+                    "One single-use approval per write. "
+                    "check(text=python-test|python-build|dotnet-test|dotnet-build|npm-test|npm-build|git-check), "
+                    "commit(text=message,tracked turn files). "
                     "Checks and commits require single-use approval.")
 else:
     OPS = OPS[:3]
@@ -20,13 +20,20 @@ else:
 TOOL = dict(name="project", description=DESCRIPTION, inputSchema={
     "type":"object", "additionalProperties":False, "required":["op"],
     "properties":{"op":{"type":"string","enum":OPS}, "path":{"type":"string"},
-                  "line":{"type":"integer"}, "old":{"type":"string"}, "text":{"type":"string"}}})
+                  "line":{"type":"integer"}, "count":{"type":"integer","minimum":1,"maximum":200}, "old":{"type":"string"}, "text":{"type":"string"}}})
+
+
+if "replace" in OPS:
+    TOOL["inputSchema"]["properties"]["edits"] = {
+        "type":"array", "minItems":2, "maxItems":8, "items":{
+            "type":"object", "additionalProperties":False, "required":["old","text"],
+            "properties":{"old":{"type":"string"},"text":{"type":"string"}}}}
 
 
 def request(method, params):
     if method == "initialize":
         return dict(protocolVersion=params["protocolVersion"], capabilities={"tools":{}},
-                    serverInfo={"name":"telecode","version":"1.35.0"})
+                    serverInfo={"name":"telecode","version":"1.36.0"})
     if method == "tools/list":
         return {"tools":[TOOL]}
     if method == "ping":

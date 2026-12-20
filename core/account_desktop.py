@@ -222,9 +222,12 @@ class AccountDesktop(Desktop):
             candidates = await self._candidates(owner, source, now)
         # A mesma referência de tempo evita trocar por diferenças de latência entre perfis.
         if priority and not follow and current.eligible:
+            from core.prompt_usage import recent_account
+            recent = recent_account(self, owner, expected, source.scope, now)
             current_key = (order_key(source.name, current, True), source.number)
             candidates = [(row, login, status) for row, login, status in candidates
-                          if (order_key(row.name, status, True), row.number) < current_key]
+                          if (order_key(row.name, status, True), row.number) < current_key
+                          and not (recent == source.tag and status.priority == current.priority)]
         if after_reply and candidates:
             expected, _, _, _ = await self.history(owner, expected.thread_id, previous=expected, structured=True)
         for row, login, limits in candidates:
@@ -602,18 +605,27 @@ class AccountDesktop(Desktop):
                         self._check_private_global(owner, route, expected)
                         if pref != choice(self, owner, expected, route.scope):
                             raise DesktopError(f"Modelo alterado. Use {command_ref('refresh')}.")
-                        rpc.turn_options = dict(model=pref[0], effort=pref[1]) if pref else {}
+                        from core.prompt_usage import effective_pair, recent_account
+                        original = (thread.get("model"), thread.get("reasoningEffort"))
+                        if original != expected.model_pair and not pref:
+                            raise DesktopError("Modelo ou esforço mudou. Atualize a conversa antes de enviar.")
+                        pair, origin = await effective_pair(rpc, original, pref)
+                        rpc.turn_options = (dict(model=pair[0], effort=pair[1])
+                                            if pref or pair != getattr(rpc, "defaults", pair) else {})
                         from core.telegram_settings import preferences
                         from core.live_progress import LiveProgress
                         from core.security import policy
                         settings = preferences(self.gate, owner, route.scope)
                         enabled = settings.get("monitor", True)
-                        meter = Meter(receipt.client_id, tid, pref or getattr(rpc, "defaults", expected.model_pair),
+                        meter = Meter(receipt.client_id, tid, pair,
                                       self._executor.emit if enabled else None)
+                        last_tag = recent_account(self, owner, expected, route.scope, time.time())
+                        meter.switched = bool(last_tag and last_tag != route.tag)
+                        meter.origin = origin
+                        meter.changed = bool(all(original) and pair != original)
                         meter.live = enabled
                         if enabled:
-                            rpc.request_summary = not policy.level and settings.get("live_summaries", True)
-                            meter.progress = LiveProgress(rpc.request_summary)
+                            meter.progress = LiveProgress(not policy.level and settings.get("live_summaries", True))
                         self._executor.meter = rpc.meter = meter
                         if self.native_topic:
                             await self._check_native(rpc, owner, route)

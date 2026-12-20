@@ -304,8 +304,10 @@ def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
     allowed = {a.tag for a in roster if a.number or project in a.projects}
     labels = accounts(gate, owner, scope)
     turns, history, goals, resets, held = {}, {}, {}, {}, {}
+    cycles = {}
     for tag in labels:
         with record(gate, owner, scope, tag, now) as state:
+            cycles[tag] = state.get("cycle_log", [])
             resets[tag] = state.get("resets", [])
             history[tag] = state.get("history", [])
             goals[tag] = state.get("goals", [])
@@ -378,7 +380,7 @@ def collect(service, owner, scope, home=None, now=None, budget=256 * 1024**2):
             or match != match_stats(gate, owner, scope, project)):
         raise DesktopError("As permissões mudaram. Atualize o gráfico.")
     verify_scope(gate, owner, scope)
-    return dict(now=datetime.fromtimestamp(now), rows=rows, history=history, goals=goals, resets=resets, held=held, labels=labels,
+    return dict(now=datetime.fromtimestamp(now), rows=rows, cycles=cycles, history=history, goals=goals, resets=resets, held=held, labels=labels,
                 partial=partial, hidden=hidden, anonymous=anonymous_count, prompts=list(prompts.values()))
 
 

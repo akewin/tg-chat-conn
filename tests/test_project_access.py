@@ -261,6 +261,26 @@ class ProjectAccess(unittest.IsolatedAsyncioTestCase):
             await run(dict(op="replace",path="AGENTS.md",old="rules",text="changed"))
         run.review.assert_not_awaited()
 
+    async def test_grouped_review_one_write_and_no_partial_changes(self):
+        request = dict(op="replace", path="script.py", edits=[
+            dict(old="second", text="B"), dict(old="first", text="A")])
+        run = self.run_for(3, AsyncMock(return_value=False))
+        self.assertEqual(await run(dict(op="read", path="script.py", count=1)), "first\r\n")
+        with self.assertRaises(access.EditError):
+            await run(request)
+        self.assertEqual(self.path.read_bytes(), b"first\r\nsecond\r\n")
+        run = self.run_for(3, AsyncMock(return_value=True))
+        for old in ("missing", "irst"):
+            with self.assertRaises(access.EditError):
+                await run(dict(request, edits=[dict(old=old, text="C"),request["edits"][1]]))
+        run.review.assert_not_awaited()
+        await run(request)
+        run.review.assert_awaited_once()
+        preview = run.review.await_args.args[1]
+        self.assertIn("− first\n+ A", preview)
+        self.assertIn("− second\n+ B", preview)
+        self.assertEqual(self.path.read_bytes(), b"A\r\nB\r\n")
+
     async def test_remote_topic_command_once(self):
         bot = AsyncMock()
         bot.id = 88

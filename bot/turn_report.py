@@ -29,6 +29,8 @@ def token_rows(meter):
     rows = [f"Entrada · {number(inputs)}", f"↳ Em cache · {number(cache)}{ratio}",
             f"↳ Sem cache · {number(max(0, inputs-cache))}", "",
             f"Saída · {number(output)}", f"↳ Raciocínio · {number(reasoning)}"]
+    if meter.finished:
+        rows.extend(["", *meter.efficiency()])
     if meter.window is not None:
         filled = min(10, max(0, round(meter.window / 10)))
         rows.extend(["", f"Contexto da última chamada · ≈{meter.window}%",

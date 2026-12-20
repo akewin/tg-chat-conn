@@ -211,6 +211,11 @@ class History(unittest.IsolatedAsyncioTestCase):
         data = self.read()
         for mode in range(len(MODES)):
             self.assertTrue(render(data, mode).startswith(b"\x89PNG"))
+        from PIL import Image
+        from io import BytesIO
+        data["cycles"] = {self.accounts[0].tag:[dict(at=data["now"].timestamp(), tokens=4870)]}
+        self.assertEqual(Image.open(BytesIO(render(data, 0))).height, 1200)
+        self.assertEqual(Image.open(BytesIO(render(data, 0, self.accounts[1].tag))).height, 1150)
         now = datetime(2026,12,14,12)
         rows = [(now-timedelta(days=days), None, "", "", "", n,0,0,0,0)
                 for days, n in ((0,50),(1,10),(7,80),(8,900))]

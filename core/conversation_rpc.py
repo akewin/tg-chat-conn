@@ -284,7 +284,6 @@ class ConversationRPC(UsageRPC):
             **({"turnTrigger": "exec"} if self.cli else {}),
             "input": [{"type": "text", "text": text}], "environments": [],
             **{k: v for k, v in getattr(self, "turn_options", {}).items() if k in ("model", "effort")},
-            **({"summary": "auto"} if getattr(self, "request_summary", False) else {}),
         })
         turn_id = result["turn"]["id"]
         if not turn_id:
@@ -307,6 +306,10 @@ class ConversationRPC(UsageRPC):
             meter = getattr(self, "meter", None)
             live = getattr(meter, "progress", None)
             params = event.get("params")
+            if (meter and meter.tid == self.bound and isinstance(params, dict)
+                    and params.get("threadId") == self.bound and params.get("turnId") == turn_id
+                    and event.get("method") in ("item/started", "item/completed")):
+                meter.observe_item(params.get("item"))
             if (live and meter.live and meter.tid == self.bound and isinstance(params, dict)
                     and params.get("threadId") == self.bound and params.get("turnId") == turn_id):
                 live.event(event.get("method"), params)
