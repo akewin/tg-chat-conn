@@ -46,7 +46,14 @@ def folder(root):
     return key, [str(info.st_dev), str(info.st_ino)]
 
 
-def configure(gate, root, level=None):
+def postgres_enabled(gate, root):
+    owner = gate.paired_user_id()
+    saved = preferences(gate, owner, scope_for(gate, owner))
+    key, identity = folder(root)
+    return saved.get("postgres_tests", {}).get(key) == identity and configure(gate, root) in (2, 3)
+
+
+def configure(gate, root, level=None, *, postgres=False):
     owner = gate.paired_user_id()
     scope = scope_for(gate, owner)
     saved = preferences(gate, owner, scope)
@@ -63,6 +70,11 @@ def configure(gate, root, level=None):
         modes[key] = [level, *folder(root)[1]]
     else:
         modes.pop(key, None)
+    profiles = saved.setdefault("postgres_tests", {})
+    if postgres is True and level in (2, 3):
+        profiles[key] = folder(root)[1]
+    else:
+        profiles.pop(key, None)
     _save(gate, owner, scope, saved)
     return level
 
@@ -307,16 +319,44 @@ class ProjectWatch:
         if self.handle in (None, w.HANDLE(-1).value):
             raise EditError("remote_watch")
 
+        self.details = []
+        for mask, reason in ((3, "remote_names"), (0x104, "remote_acl")):
+            handle = create(str(root), True, mask)
+            if handle not in (None, w.HANDLE(-1).value):
+                self.details.append((handle, reason))
+
+    def dispose(self):
+        for handle, _ in self.details:
+            self.close(handle)
+        self.close(self.handle)
+
     def verify(self):
-        if self.wait(self.handle, 0) != 258:  # WAIT_TIMEOUT is the only unchanged result.
+        if self.wait(self.handle, 0) != 258:
+            for handle, reason in self.details:
+                if self.wait(handle, 0) == 0:
+                    raise EditError(reason)
             raise EditError("remote_changed")
 
 
-def command_snapshot(cmd):
+def postgres_bin():
+    base = Path(os.environ["ProgramFiles"]) / "PostgreSQL"
+    for version in ("18", "17", "16"):
+        directory = base / version / "bin"
+        if all((directory / name).is_file() and (directory / name).resolve() == directory / name
+               for name in ("initdb.exe", "postgres.exe", "pg_ctl.exe")):
+            return directory
+    raise EditError("remote_profile")
+
+
+def command_snapshot(cmd, postgres=None):
     digest = hashlib.sha256()
     for path in [cmd[0]] + ([cmd[1]] if cmd[1].endswith("npm-cli.js") else []):
         with open(path, "rb") as stream:
             digest.update(hashlib.file_digest(stream, "sha256").digest())
+    if postgres:
+        for name in ("initdb.exe", "postgres.exe", "pg_ctl.exe"):
+            with (postgres / name).open("rb") as stream:
+                digest.update(hashlib.file_digest(stream, "sha256").digest())
     return digest.digest()
 
 
@@ -427,10 +467,10 @@ class Execution:
             raise
         finally:
             if self.watch:
-                self.watch.close(self.watch.handle)
+                self.watch.dispose()
                 self.watch = None
             self.command_review = False
-            if self.review_message:
+            if self.review_message and self.progress_valid():
                 try:
                     await asyncio.wait_for(self.review_message.edit_text(outcome, reply_markup=None), 3)
                 except Exception:
@@ -438,15 +478,24 @@ class Execution:
                 self.review_message = None
 
     async def _command(self, op, text):
-        started = time.monotonic()
         require(isinstance(text, str))
+        postgres = None
         if op == "commit":
             require(self.files and len(self.files) <= 10 and 3 <= len(text) <= 180 and text.isprintable())
             require(all(before is not None for before, after in self.files.values()))
             paths = [p.relative_to(self.root).as_posix() for p in self.files]
             cmd = ["git.exe", "--literal-pathspecs", "commit", "--only", "-m", safe(text), "--", *paths]
         else:
-            cmd = list(CHECKS[text])
+            if text == "dotnet-postgres":
+                if not postgres_enabled(self.service.gate, self.root):
+                    raise EditError("remote_profile")
+                postgres = postgres_bin()
+            cmd = list(CHECKS["dotnet-test" if postgres else text])
+            if text.startswith("dotnet-") and (self.root / "backend").is_dir() and not any(
+                    list(self.root.glob(ext)) for ext in ("*.sln", "*.slnx", "*.csproj")):
+                backend = resolve(self.root, "backend", directory=True)
+                if any(backend.glob("*.sln*")):
+                    cmd.insert(2, "backend")
         env = clean_environment()
         exe = shutil.which(cmd[0], path=env["PATH"])
         require(exe and Path(exe).is_absolute() and self.root not in Path(exe).resolve().parents)
@@ -456,15 +505,17 @@ class Execution:
         prompt = (f"Projeto · {self.root}\nConta · {self.route.title}\nConversa · {self.view.thread_id[:8]}\n\n{subprocess.list2cmdline(cmd)}\n\n"
                   "Executa fora do isolamento com seus direitos no Windows. Scripts e hooks podem acessar a rede "
                   "e outros arquivos. Confira o código antes de autorizar. Executar uma vez?")
+        context = f"\nPostgreSQL descartável em loopback · {postgres}" if postgres else ""
+        prompt += context
         require(len(prompt) < 1450)
         if self.command_review:
             require(self.review)
             protection = security.policy.level
             self.watch = ProjectWatch(self.root)
-            snapshot = await asyncio.to_thread(command_snapshot, cmd)
+            snapshot = await asyncio.to_thread(command_snapshot, cmd, postgres)
             await self.guard()
             require(security.policy.level == protection)
-            preview = safe(subprocess.list2cmdline(cmd) + "\n\n⚠️ Scripts e hooks podem acessar arquivos "
+            preview = safe(subprocess.list2cmdline(cmd) + context + "\n\n⚠️ Scripts e hooks podem acessar arquivos "
                            "e rede fora do projeto, mesmo com a tela bloqueada.")
             where = getattr(self.review, "__dict__", {}).get("location")
             with self._waiting("Aguardando aprovação " + (where(self) if where else "no Telegram")):
@@ -499,25 +550,20 @@ class Execution:
             for p, (_, after) in self.files.items():
                 require(read(resolve(self.root, p.relative_to(self.root).as_posix())) == after)
         if self.command_review:
-            if snapshot != await asyncio.to_thread(command_snapshot, cmd):
-                raise EditError("remote_changed")
+            if snapshot != await asyncio.to_thread(command_snapshot, cmd, postgres):
+                raise EditError("remote_binary")
             await self.guard()
             require(security.policy.level == protection and self.review_valid())
             for p, (_, after) in self.files.items():
                 require(read(resolve(self.root, p.relative_to(self.root).as_posix())) == after)
             self.watch.verify()
-        require(self.deadline - time.monotonic() > 65 and time.monotonic() - started < 100)
+        if postgres and not postgres_enabled(self.service.gate, self.root):
+            raise EditError("remote_profile")
+        if self.deadline - time.monotonic() < 15:
+            raise EditError("remote_budget")
         security.policy.audit.history("remote_" + op if self.command_review else "tool_local")
-        proc = await asyncio.create_subprocess_exec(*cmd, cwd=self.root, env=env,
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW)
-        try:
-            result = await asyncio.wait_for(proc.wait(), 60)
-        finally:
-            if proc.returncode is None:
-                proc.kill()
-                await proc.wait()
-        security.policy.record("tool_failed" if result else "tool_done")
+        from core.project_process import execute
+        result, report = await execute(self, cmd, env, text if op == "check" else "commit", postgres)
         if op == "commit" and not result:
             self.files.clear()
-        return f"Processo concluído com código {result}. Saída mantida fora do Telegram."
+        return report

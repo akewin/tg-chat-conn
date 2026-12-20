@@ -11,6 +11,12 @@ from core.desktop_rpc import DesktopError
 
 LEVELS = ("Padrão", "Protegido", "Restrito")
 EDIT_ERRORS = {
+    "remote_timeout": "Tempo de execução esgotado. Confira os efeitos parciais antes de repetir.",
+    "remote_binary": "Executável do comando alterado durante a revisão. Nada executado.",
+    "remote_names": "Nome de arquivo ou diretório alterado durante a revisão. Nada executado.",
+    "remote_acl": "Permissão ou atributo alterado durante a revisão. Nada executado.",
+    "remote_profile": "O teste exige perfil PostgreSQL local autorizado e binários instalados no PC.",
+    "remote_budget": "Tempo restante do turno insuficiente. Nada executado.",
     "remote_watch": "Não foi possível monitorar a pasta. Comando bloqueado.",
     "remote_no": "Comando recusado pelo usuário. Nada executado.",
     "remote_changed": "Projeto ou comando alterado durante a revisão. Nada executado.",

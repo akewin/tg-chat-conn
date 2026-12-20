@@ -13,7 +13,7 @@ def options(command, env, port, key, level=1):
     script = Path(__file__).with_name("project_mcp.py").resolve(strict=True)
     command.extend(["-c", "mcp_servers={telecode={command=" + json.dumps(sys.executable, ensure_ascii=False)
                     + ',args=["-I","-S","-B","-X","utf8",' + json.dumps(str(script), ensure_ascii=False)
-                    + '],env_vars=["TC_PORT","TC_KEY","TC_LEVEL"],required=true,tool_timeout_sec=180,'
+                    + '],env_vars=["TC_PORT","TC_KEY","TC_LEVEL"],required=true,tool_timeout_sec=2550,'
                       'default_tools_approval_mode="approve"}}',
                     "-c", "features.hooks=false", "-c", "features.plugins=false",
                     "-c", "features.multi_agent=false", "-c", "features.unified_exec=false",
@@ -48,7 +48,9 @@ class Channel:
                 return
             async with self.lock:
                 try:
-                    async with asyncio.timeout(165):
+                    # Transporte inclui duas revisões, janela de renovação e execução.
+                    # Cada aprovação e processo tem um limite menor no executor.
+                    async with asyncio.timeout(2520 if args.get("op") in ("commit", "check") else 330):
                         result = True, await self.handler(args)
                 except EditError as exc:
                     result = False, str(exc)

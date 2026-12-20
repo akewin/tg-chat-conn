@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.37.0 · Aprovações e execuções demoradas
+
+- Revise em até 5 minutos. Se um comando expirar, solicite uma nova revisão no Telegram sem repetir o prompt.
+- Acompanhe a execução na mesma mensagem. Builds têm até 15 minutos e testes até 30 minutos.
+- Veja códigos de erro e causas reconhecidas sem expor os logs. No Windows, habilite por projeto os testes .NET com PostgreSQL descartável.
+
 ## 1.36.0 · Eficiência por pedido
 
 - Confira medições, ações de ferramentas e origem do modelo no painel de consumo. Os gráficos de tokens separam os ciclos automáticos.

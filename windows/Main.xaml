@@ -438,6 +438,7 @@
                   <ComboBoxItem Content="Desenvolvimento remoto · aprovar pelo Telegram"/>
                 </ComboBox>
                 <TextBlock Style="{StaticResource Note}" Text="Vale para todas as contas autorizadas nesta pasta, inclusive nos grupos. No modo remoto, aprove cada ação no tópico ou privado. No nível Restrito, comandos exigem o PC."/>
+                <CheckBox Name="PostgresTests" Margin="0,0,0,10" Content="Permitir testes .NET com PostgreSQL local descartável"/>
                 <Button Name="SaveMode" Style="{StaticResource Primary}" Content="Aplicar ao projeto" HorizontalAlignment="Left"/>
               </StackPanel>
             </Border>

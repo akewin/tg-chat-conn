@@ -1,5 +1,7 @@
 """Controles de projeto e revisão privada com perfis temporários."""
 import asyncio
+import sys
+from core import project_process as process
 import os
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -144,7 +146,9 @@ class ProjectAccess(unittest.IsolatedAsyncioTestCase):
             self.assertIn("expirado",query.answer.await_args.args[0])
             if query.data.endswith(":yes"):
                 break
-            await asyncio.sleep(0)
+            async with asyncio.timeout(2):
+                while not ctx.bot_data["project_reviews"] and not work.done():
+                    await asyncio.sleep(0)
         self.assertGreater(page, 1)
         await asyncio.wait_for(work, 2)
         self.assertTrue(self.path.read_text().startswith(text))
@@ -385,9 +389,112 @@ class ProjectAccess(unittest.IsolatedAsyncioTestCase):
             start.return_value = NS(returncode=0, wait=AsyncMock(return_value=0))
             result = await run(dict(op="check",text="git-check"))
             self.assertIn("código 0", result)
-            self.assertEqual(start.await_args.args[1:], ("diff", "--check"))
+            self.assertEqual(start.await_args.args[-2:], ("diff", "--check"))
             self.assertNotIn("TC_KEY",start.await_args.kwargs["env"])
             with patch("subprocess.run",side_effect=[NS(returncode=0,stdout=b"first\nsecond\n"), NS(returncode=1)]):
                 with self.assertRaises(DesktopError):
                     await run(dict(op="commit",text="fix: teste"))
             start.assert_awaited_once()
+
+    async def test_protected_worker_and_sanitized_failure(self):
+        run = self.run_for(3)
+        run.review_message = AsyncMock()
+        run.progress_valid = lambda: True
+        self.assertEqual([process.budget(key)[0] for key in ("dotnet-build", "npm-test", "commit")],
+                         [900, 1800, 60])
+        async with asyncio.timeout(10) as deadline:
+            run.turn_timeout = deadline
+            end = deadline.when()
+            result, report = await process.execute(run, [sys.executable, "-I", "-c",
+                "print('x'*200000);print('error CS1234: Password=TEST_ONLY C:/private');raise SystemExit(4)"],
+                access.clean_environment(), "dotnet-build")
+            self.assertGreater(deadline.when(), end)
+            self.assertLess(deadline.when(), end+10)
+        self.assertEqual(result, 4)
+        self.assertIn("CS1234", report)
+        self.assertNotIn("TEST_ONLY", report)
+        self.assertNotIn("private", report)
+        self.assertIn("em execução", run.review_message.edit_text.await_args.args[0])
+
+    async def test_timeout_stops_worker(self):
+        run = self.run_for(3)
+        run.review_message = None
+        with patch.object(process, "budget", return_value=(1, "Testes")):
+            with self.assertRaisesRegex(access.EditError, "Tempo de execução"):
+                await asyncio.wait_for(process.execute(run, [sys.executable, "-I", "-c",
+                    "import time;time.sleep(10)"], access.clean_environment(), "python-test"), 5)
+
+    async def test_postgres_explicit_profile(self):
+        run = self.run_for(3)
+        with self.assertRaisesRegex(access.EditError, "perfil PostgreSQL"):
+            await run(dict(op="check", text="dotnet-postgres"))
+        access.configure(self.gate, self.root, 3, postgres=True)
+        self.assertTrue(access.postgres_enabled(self.gate, self.root))
+        access.configure(self.gate, self.root, 1)
+        self.assertFalse(access.postgres_enabled(self.gate, self.root))
+
+    async def test_renew_command_requires_new_approval(self):
+        bot = AsyncMock()
+        bot.id = 88
+        msg = bot.send_message.return_value
+        msg.message_id, msg.from_user = 45, NS(id=88)
+        ctx = NS(bot=bot, bot_data={})
+        run = self.run_for(3, reviewer(ctx, "Title"))
+        query = NS(message=msg, answer=AsyncMock())
+        update = NS(callback_query=query, effective_user=NS(id=42), effective_chat=NS(type="private", id=42))
+        original = asyncio.wait
+        async def expire_once(*args, **kwargs):
+            if bot.send_message.await_count == 1:
+                raise TimeoutError
+            return await original(*args, **kwargs)
+        with patch("asyncio.wait", side_effect=expire_once), patch("asyncio.create_subprocess_exec") as start:
+            task = asyncio.create_task(run(dict(op="check", text="git-check")))
+            self.addCleanup(task.cancel)
+            async with asyncio.timeout(8):
+                for action in ("renew", "no"):
+                    while not ctx.bot_data.get("project_reviews"):
+                        if task.done():
+                            await task
+                        await asyncio.sleep(.01)
+                    key = next(iter(ctx.bot_data["project_reviews"]))
+                    query.data = f"review:{key}:{action}"
+                    await decide(update, ctx)
+                    await decide(update, ctx)
+                    self.assertIn("expirado", query.answer.await_args.args[0])
+                with self.assertRaisesRegex(access.EditError, "recusado pelo usuário"):
+                    await task
+            self.assertEqual(bot.send_message.await_count, 2)
+            start.assert_not_awaited()
+
+    async def test_postgres_disposable_lifecycle(self):
+        from core.project_worker import postgres_test
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            def exercise(cmd, **kwargs):
+                self.assertFalse((root/"init.pw").exists())
+                self.assertIn("Host=127.0.0.1;", kwargs["env"]["SPOROS_TEST_POSTGRES"])
+                self.assertEqual(cmd, ["dotnet.exe", "test"])
+                raise ValueError("test failed")
+            with patch("subprocess.run") as invoke, patch("subprocess.call", side_effect=exercise):
+                with self.assertRaisesRegex(ValueError, "test failed"):
+                    postgres_test(root, root, ["dotnet.exe", "test"])
+                self.assertEqual(invoke.call_count, 3)
+                self.assertIn("--auth=scram-sha-256", invoke.call_args_list[0].args[0])
+                self.assertEqual(invoke.call_args.args[0][-1], "stop")
+
+    async def test_periodic_check_before_result(self):
+        run = self.run_for(3)
+        run.review_message = None
+        real_wait = asyncio.wait
+        calls = []
+        async def tick(*args, **kwargs):
+            calls.append(True)
+            if len(calls) == 1:
+                return set(), set(args[0])
+            return await real_wait(*args, **kwargs)
+        with patch("asyncio.wait", side_effect=tick):
+            code, _ = await process.execute(run, [sys.executable, "-I", "-c", "pass"],
+                                            access.clean_environment(), "python-test")
+        self.assertEqual(code, 0)
+        self.assertGreaterEqual(len(calls), 2)

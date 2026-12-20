@@ -1069,7 +1069,7 @@ def build_desktop_application(token, desktop):
         app.add_handler(CommandHandler(aliases("topics"), safe_dispatch))
     app.add_handler(TypeHandler(Update, authorize), group=-1)
     from bot.project_review import decide
-    app.add_handler(CallbackQueryHandler(decide, pattern=r"^review:[a-f0-9]{32}:(yes|no|next)$"))
+    app.add_handler(CallbackQueryHandler(decide, pattern=r"^review:[a-f0-9]{32}:(yes|no|next|renew)$"))
     if sending:
         from bot.desktop_usage import top_command
         app.add_handler(CommandHandler(aliases("top3"), top_command))

@@ -11,9 +11,9 @@ if os.environ.get("TC_LEVEL") in ("2", "3"):
     DESCRIPTION += (" replace(path,old=unique,text) or replace(path,edits=[{old,text},...]) for 2-8 disjoint edits. create(path,text). "
                     "16000 chars total. "
                     "One single-use approval per write. "
-                    "check(text=python-test|python-build|dotnet-test|dotnet-build|npm-test|npm-build|git-check), "
+                    "check(text=python-test|python-build|dotnet-test|dotnet-build|dotnet-postgres|npm-test|npm-build|git-check), "
                     "commit(text=message,tracked turn files). "
-                    "Checks and commits require single-use approval.")
+                    "dotnet-postgres requires opt-in, disposable local DB via SPOROS_TEST_POSTGRES. Checks and commits require single-use approval.")
 else:
     OPS = OPS[:3]
     DESCRIPTION += " Read only."
@@ -33,7 +33,7 @@ if "replace" in OPS:
 def request(method, params):
     if method == "initialize":
         return dict(protocolVersion=params["protocolVersion"], capabilities={"tools":{}},
-                    serverInfo={"name":"telecode","version":"1.36.0"})
+                    serverInfo={"name":"telecode","version":"1.37.0"})
     if method == "tools/list":
         return {"tools":[TOOL]}
     if method == "ping":
@@ -42,7 +42,7 @@ def request(method, params):
         raise ValueError()
     try:
         packet = json.dumps([os.environ["TC_KEY"], params["arguments"]]).encode() + b"\n"
-        with socket.create_connection(("127.0.0.1", int(os.environ["TC_PORT"])), timeout=170) as channel:
+        with socket.create_connection(("127.0.0.1", int(os.environ["TC_PORT"])), timeout=2535) as channel:
             channel.sendall(packet)
             ok, text = json.loads(channel.makefile("rb").readline(262144))
     except Exception:

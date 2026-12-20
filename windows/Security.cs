@@ -57,17 +57,19 @@ namespace Telecode {
         async Task ChangeMode() {
             int level = Find<ComboBox>("ProjectMode").SelectedIndex;
             if (level < 0) return;
+            bool postgres = level >= 2 && Find<CheckBox>("PostgresTests").IsChecked == true;
             if (level > 0 && !profile.Input) { Info("Habilite o envio em Meu bot → Configurar."); return; }
             if (!Confirm("Aplicar " + ModeNames[level] + " para todas as contas autorizadas em\n" + profile.Project +
                 (level == 0 ? "\n\nAcesso a arquivos desativado." :
                  "\n\nO código lido pode ser enviado à conta do Codex e ao Telegram. A filtragem de segredos é parcial." +
                  (level == 3 ? "\n\nQuem controlar seu Telegram poderá aprovar testes, builds e commits com seus direitos no Windows, inclusive com a tela bloqueada. Scripts e hooks podem acessar arquivos e rede fora da pasta. No nível Restrito, comandos exigem confirmação no PC." : level == 2 ? " Edições aprovadas podem mudar código executável. Revise os arquivos antes de executá-los." : "")) +
+                (postgres ? "\n\nPermitir testes com banco PostgreSQL temporário e senha descartável, após aprovação de cada execução." : "") +
                 "\n\nConfirme apenas para projetos confiáveis.")) return;
             bool restart = worker != null;
             if (!await Stop()) return;
             try {
                 SavePolicy(profile.Protection, profile.PauseUntil, true);
-                using (var child = new Worker(profile, "security", null, new { op = "set_mode", level = level })) {
+                using (var child = new Worker(profile, "security", null, new { op = "set_mode", level = level, postgres = postgres })) {
                     if (await child.Read(null) != "MODE|" + level) {
                         Info("Não foi possível confirmar o modo. Confira a pasta, o pareamento e a fila.");
                         return;
@@ -85,6 +87,8 @@ namespace Telecode {
 #else
             string mode = await SecurityRequest("project_mode");
 #endif
+            Find<CheckBox>("PostgresTests").IsChecked = mode.EndsWith("|PG", StringComparison.Ordinal);
+            if (mode.EndsWith("|PG", StringComparison.Ordinal)) mode = mode.Substring(0, mode.Length - 3);
             int level = Array.FindIndex(ModeNames, name => mode == "MODE|" + Array.IndexOf(ModeNames, name));
             Find<ComboBox>("ProjectMode").SelectedIndex = level;
             Label("ActiveMode").Text = level < 0 ? "Confira o acesso à pasta" : "Configurado · " + ModeNames[level];

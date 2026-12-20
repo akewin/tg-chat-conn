@@ -655,7 +655,9 @@ class AccountDesktop(Desktop):
                             with store(self, owner, expected, route.scope) as state:
                                 if state.get("once") == list(pref):
                                     state.pop("once")
-                    async with asyncio.timeout(900):
+                    async with asyncio.timeout(900) as turn_timeout:
+                        if run:
+                            run.turn_timeout = turn_timeout
                         try:
                             try:
                                 await self._watch(rpc, turn_id, owner, route, tid)

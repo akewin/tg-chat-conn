@@ -1,5 +1,6 @@
 """Revisão de uso único, vinculada ao turno e ao destino de origem."""
 import asyncio
+from contextlib import suppress
 import secrets
 import time
 from html import escape
@@ -22,6 +23,40 @@ def destination(run, topic):
 
 def reviewer(context, title, topic=None):
     async def ask(run, preview):
+        for attempt in range(2):
+            try:
+                return await show(run, preview)
+            except EditError as exc:
+                if (exc.code != "review_expired" or attempt or not getattr(run, "command_review", False)
+                        or not run.review_message or run.deadline - time.monotonic() < 75
+                        or run.review_address != destination(run, topic)):
+                    raise
+                await run.guard()
+                run.watch.verify()
+                nonce = secrets.token_hex(16)
+                msg = run.review_message
+                future = asyncio.get_running_loop().create_future()
+                run.review_action = "renew"
+                await msg.edit_text("⌛ Prazo encerrado · nada executado.\n\n"
+                                    "Você tem 1 minuto para pedir outra revisão. Será preciso aprovar de novo.",
+                                    reply_markup=InlineKeyboardMarkup([[
+                                        InlineKeyboardButton("🔄 Revisar novamente", callback_data=f"review:{nonce}:renew")]]))
+                pending = context.bot_data["project_reviews"]
+                pending[nonce] = run, msg.message_id, time.monotonic() + 60, future
+                try:
+                    if not await asyncio.wait_for(future, 60):
+                        return False
+                except TimeoutError:
+                    raise exc from None
+                finally:
+                    pending.pop(nonce, None)
+                await run.guard()
+                run.watch.verify()
+                if run.review_address != destination(run, topic):
+                    raise EditError("review_invalid")
+                await msg.edit_text("🔄 Nova revisão solicitada. Nada executado.", reply_markup=None)
+
+    async def show(run, preview):
         command = getattr(run, "command_review", False)
         pages = review_pages(preview)
         title_text = "Autorizar comando" if command else "Revisar edição"
@@ -31,8 +66,10 @@ def reviewer(context, title, topic=None):
         names = [run.root.name, run.route.title, title or run.view.thread_id[:8]]
         header = "\n".join(escape(check_visible(" ".join(name.split()))[:85]) for name in names)
         pending = context.bot_data.setdefault("project_reviews", {})
-        expires = min(run.deadline, time.monotonic() + (70 if command else 120))
+        expires = min(run.deadline, time.monotonic() + 300)
         run.review_message = None
+        protection = security.policy.level
+        run.progress_valid = lambda: security.policy.level == protection and run.review_address == destination(run, topic)
         run.review_valid = lambda: run.review_address == destination(run, topic) and time.monotonic() < expires
         for index, page in enumerate(pages, 1):
             await run.guard()
@@ -64,7 +101,22 @@ def reviewer(context, title, topic=None):
             run.review_action = action
             pending[nonce] = run, msg.message_id, expires, future
             try:
-                if not await asyncio.wait_for(future, expires-time.monotonic()):
+                while not future.done():
+                    left = expires - time.monotonic()
+                    if left <= 0:
+                        raise TimeoutError
+                    if (await asyncio.wait([future], timeout=min(30, left)))[0]:
+                        break
+                    if time.monotonic() < expires:
+                        await run.guard()
+                        if run.review_address != destination(run, topic):
+                            raise EditError("review_invalid")
+                        if command:
+                            run.watch.verify()
+                        options["text"] = prompt.rsplit("Restam ", 1)[0] + f"Restam {max(0,int(expires-time.monotonic()))} s."
+                        with suppress(Exception):
+                            await asyncio.wait_for(msg.edit_text(**options), 4)
+                if not future.result():
                     return False
             except TimeoutError:
                 raise EditError("review_expired") from None
@@ -109,6 +161,7 @@ async def decide(update, context):
             pending.pop(parts[1])
             future.set_result(parts[2] != "no")
             await query.answer({"yes": "Autorização recebida. Conferindo projeto…",
+                                "renew": "Preparando nova revisão…",
                                 "next": "Abrindo próxima parte…", "no": "Recusado."}[parts[2]])
             return
     await query.answer("Pedido expirado ou inválido.")
