@@ -133,6 +133,34 @@ namespace Telecode {
                 if (dot.Fill.ToString() != expected[i] || label.Text != "Estado") return 9;
             }
             Console.WriteLine("OK quota indicator colors and labels");
+            var samples = new System.Windows.Controls.StackPanel { Width=500, Background=Brushes.White };
+            var tones = new [] {"yellow","green","orange","red","gray"};
+            var positions = new int?[] {3,4,6,0,null};
+            var labels = new [] {"0,75× · +20h","1× · ideal","1,5× · −20h","0× · parado","Aguardando histórico"};
+            for (int i=0; i<tones.Length; i++) {
+                var pace = new PaceData { position=positions[i], color=tones[i], label=labels[i], windowLines=3 };
+                var card = Shell.AccountLimits("Exemplo", "🟢 Disponível\n5h · 80%\nSemanal · 60%\nResets bancados · 0", pace);
+                var strip = (System.Windows.Controls.Border)card.Children[3];
+                var row = (System.Windows.Controls.WrapPanel)strip.Child;
+                var track = row.Children[1] as System.Windows.Controls.Grid;
+                if (((System.Windows.Controls.TextBlock)row.Children[2]).Text != labels[i] ||
+                    !((System.Windows.Controls.TextBlock)card.Children[4]).Text.StartsWith("Resets") ||
+                    (positions[i].HasValue ? track == null ||
+                     System.Windows.Controls.Grid.GetColumn(track.Children[10]) != positions[i] : track != null))
+                    throw new InvalidDataException("Indicador de ritmo incorreto");
+                card.Children.Remove(strip);
+                samples.Children.Add(strip);
+            }
+            samples.Measure(new Size(500,Double.PositiveInfinity));
+            int height = (int)Math.Ceiling(samples.DesiredSize.Height);
+            samples.Arrange(new Rect(0,0,500,height));
+            samples.UpdateLayout();
+            var bitmap = new RenderTargetBitmap(500,height,96,96,PixelFormats.Pbgra32);
+            bitmap.Render(samples);
+            var preview = new PngBitmapEncoder();
+            preview.Frames.Add(BitmapFrame.Create(bitmap));
+            using (var output = File.Create(Path.Combine(root, "Pace.png"))) preview.Save(output);
+            Console.WriteLine("OK WPF weekly pace");
             foreach (string page in new [] { "Bot", "Pair", "Project", "Home", "Accounts", "Limits", "Topics", "Models", "Cycles", "Charts", "Security", "Versions" }) {
                 var frame = shell.Preview(page);
                 frame.Measure(new Size(834, 571));

@@ -92,6 +92,10 @@ Se faltarem nomes antigos, toque em **Administrar grupo → Históricos e nomes 
 
 ## Pesquisar e vincular em lote
 
+No privado, abra **/topicos → ➕ Novo tópico → 🔍 Conversas não vinculadas**. A lista consulta as conversas elegíveis do projeto na conta selecionada, sem incluir arquivadas ou exclusivas. Ela indica travas, sugestões, importações e conflitos conhecidos. Se um vínculo anterior for incerto, confira o grupo antes de criar outro tópico.
+
+Com a conversa ocupada no PC, a criação exige que o Codex confirme os identificadores da conversa, da sessão e do turno. O tópico nasce com **🔒 Histórico pendente**. O envio aguarda a conferência do histórico original e a liberação da trava. Nenhuma tarefa é interrompida. Se o turno mudar durante a revisão, atualize a lista e revise novamente.
+
 No Telegram, confira a conta padrão do grupo ou selecione uma conta autorizada em `/contas`. No privado, abra `/topicos`, confira o grupo e toque em **➕ Novo tópico → 🔎 Buscar conversa** no grupo com tópicos ou **🔎 Pesquisar e vincular** no grupo comum. Digite parte do título ou escolha **Listar recentes**. A busca ignora maiúsculas e acentos e exige todas as palavras. Confira o final do identificador quando houver títulos iguais. 🔗 identifica conversas já vinculadas. Marque até cinco conversas, toque em **Revisar seleção** e confira a conta antes de tocar em **Criar tópico** ou **Criar N tópicos**. Cada conversa marcada gera um tópico com o mesmo nome. Os painéis mostram o nome do tópico recebido do Telegram ou o título da conversa vinculada. Com a retomada ativa, os nomes são protegidos pela DPAPI do usuário do Windows nas preferências assinadas do vínculo. Se a proteção não estiver disponível, ficam apenas em memória. Sem nome disponível, o bot identifica o pedido como “Tópico solicitado” ou mostra o final do identificador da conversa vinculada para distinguir destinos. Os identificadores continuam internos. Uma nova pesquisa limpa a seleção.
 
 No Windows, abra **Contas e tópicos → Tópicos**, escolha grupo e conta, digite o título e clique em **Pesquisar**. Deixe a busca vazia para listar recentes. Clique para marcar ou desmarcar e use **Criar tópicos**. A alteração aguarda o bot ficar livre. Um tópico já existente recebe uma conversa por vez.
@@ -173,6 +177,8 @@ Digite `/` no grupo privado autorizado. Para mudar o [idioma das sugestões e da
 
 Para trocar de conta, use **/conta** na conversa vinculada, escolha uma conta já autorizada no projeto e confirme. O bot verifica a árvore do histórico original e altera apenas aquele vínculo. A troca preserva a seleção privada, as outras conversas, a conta de sincronização e o Desktop. O próximo envio confirmado poderá compartilhar o histórico com a conta escolhida. A administração global permanece no privado em **/contas**.
 
+Use **/conta → 🌐 Seguir global** para acompanhar a [conta definida no privado](COMANDOS.md#conta-global). Cada tópico exige adesão explícita. A mudança vale no próximo pedido e preserva os demais modos.
+
 Em **/conta**, as alternativas autorizadas aparecem em ordem de prioridade. Escolha **⚡ Sempre usar a mais prioritária** no tópico para [reavaliar a conta a cada pedido](COMANDOS.md#prioridade-por-conversa). Essa preferência pertence só ao vínculo selecionado. Use **📌 Manter a conta atual** ou escolha outra conta manualmente para voltar ao modo fixo. Use **🔄 Trocar ao esgotar** para mudar somente quando uma das janelas estiver zerada. A troca é avaliada entre pedidos, nunca durante um turno. O bot não repete pedidos automaticamente. Históricos pendentes precisam concluir a verificação antes da troca.
 
 ### Históricos recuperados no Windows
@@ -190,6 +196,14 @@ O bot solicita a remoção das sugestões ao desvincular o grupo, mudar de ID ou
 - Use `/status` para ver o envio e os limites da conta. A resposta volta para o mesmo tópico. Em caso de dúvida, confira `/status` e `/atualizar` antes de repetir um pedido. O executor e os recibos são comuns a todos os tópicos e ao privado. Aguarde a conclusão de um envio antes de começar outro.
 - Para liberar a conversa, use `/liberar` no próprio tópico. Para gerenciar perfis ou revisar um recibo, abra a mesma conta e conversa no privado. O Desktop e o VS Code podem permanecer abertos. O bot não troca a conta ativa do Desktop.
 - O fixado é atualizado na consulta, na troca de conta do tópico e após a resposta. `/limites` no privado reaproveita os saldos nos tópicos já abertos desde a inicialização. Após reiniciar, o primeiro acesso revalida a conta e a sessão original. Desativar a retomada em **Permissões** apaga os vínculos de tópicos salvos em disco e os mantém na memória até o encerramento. Confirmações não são restauradas.
+
+## Arquivar, restaurar e renomear
+
+Com a retomada automática ativa, o bot acompanha os tópicos vinculados mesmo com a criação de novos tópicos em modo manual. O ciclo de 90 segundos alterna os grupos e verifica uma mudança por vez. O índice local indica mudanças e a conta vinculada precisa confirmá-las no conector. O bot adia alterações enquanto há envio, rascunho ou liberação em andamento.
+
+O arquivamento precisa persistir por pelo menos cinco minutos. O bot fecha o tópico sem apagar mensagens e avisa no privado. O indicador 📦 depende do modo e do catálogo do Telegram. Ao restaurar a conversa original, só reabre tópicos que ele fechou. Preserve títulos próprios editando o nome no Telegram. A sincronização de nome segue do Codex para o Telegram.
+
+Se a sessão sumir do índice e das duas listagens da conta, o bot avisa no privado. A ausência pode ser temporária. Abra **/topicos → Gerenciar vínculos → conversa → Revisar ausência** para manter, confirmar a exclusão no Desktop e fechar, desvincular ou excluir o tópico. Excluir exige nova confirmação e permissão para apagar mensagens. A exclusão é irreversível no Telegram e não altera o Codex. Falha de autenticação, de consulta ou mudança da sessão impede a ação.
 
 ## Privacidade e revogação
 

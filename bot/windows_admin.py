@@ -20,11 +20,23 @@ from core.desktop_rpc import DesktopError
 from core.conversation_routes import project_key
 from core.desktop_profiles import workspace_label
 from core.desktop_usage import collect_usage
+from core.limit_display import pace_indicator
+from core.usage_goals import fmt
 from core.telegram_settings import (capacity_threshold, forums, preferences, priority_thread, rename,
                                     set_switch, save_selection)
 from core.usage_profiles import (confirm_at_pc, enroll, list_accounts, read_catalog,
                                  registration_lock, scope_for, verify_scope)
 from core.usage_rpc import login_destinations, retire_profile
+
+
+def _windows_pace(status):
+    pace = pace_indicator(status) if status else None
+    if not pace:
+        return None
+    minimum = status.goal.minimum_left
+    return dict(position=pace.position, color=pace.color, label=pace.label,
+                windowLines=status.window_lines,
+                warning=f"Sobra mínima estimada · {fmt(minimum)} pp" if minimum >= .005 else None)
 
 
 class PanelError(Exception):
@@ -46,6 +58,8 @@ async def manage(req):
     gate = service.gate
     owner = gate.paired_user_id()
     scope = scope_for(gate, owner)
+    if action == "performance":
+        return dict(summary=service.outbox.performance(scope))
     prefs = preferences(gate, owner, scope)
     routes = service.routes(owner)
     accounts = list_accounts(gate, owner, scope)
@@ -71,6 +85,10 @@ async def manage(req):
                     and saved["thread_id"] not in exclusive and saved.get("tree"))
 
     # Identificadores opacos e descartáveis. Uma posição da lista nunca identifica a conta.
+    from core import reset_plan
+    from core import weekly_reserve as reserve
+    reservation = reserve.settings(gate, owner, scope)
+    forecast = reset_plan.read(gate, owner, scope)
     plans = {a.tag: current_plan(gate, owner, scope, a.tag) for a in accounts}
     threshold = prefs.get("capacity_threshold", 0)
     # Uma troca de emoji não invalida o painel. Conta, sessão, versão e permissões continuam na prova.
@@ -82,7 +100,7 @@ async def manage(req):
     cycle_on, hours, eligible, chosen, manual, cycle_rev = cycles.settings(service, owner)
     revision = gate.usage_catalog_proof(owner, "windows:v1:" + scope,
         [key, enabled, auto, restoring, cycle_rev, selected, prefs.get("priority_threads", []), prefs["names"], read_catalog(gate, owner, scope),
-         [a.tag for a in accounts], revision_group, list(local), plans, threshold, prefs.get("exclusive_chats", {})])
+         [a.tag for a in accounts], revision_group, list(local), plans, forecast, reservation, threshold, prefs.get("exclusive_chats", {})])
     ids = {account_proof(service, owner, scope, r): r for r in routes}
     archived = {account_proof(service, owner, scope, r): r for r in archived_routes(service, owner)}
     deadline_ids = {gate.usage_catalog_proof(owner, "deadline:" + scope, a.tag): a for a in accounts}
@@ -109,11 +127,13 @@ async def manage(req):
         rows = []
         for i, (ref, a) in enumerate(deadline_ids.items(), 1):
             plan = plans[a.tag]
+            cycle_end = reserve.cycle_end(gate, owner, scope, a.tag) if reserve.percent(reservation, a.tag) else None
             mode = plan[0] if plan else "off"
             deadline = (str(plan[1]) if mode == "lead" else describe(plan)) if plan else ""
             route = next((r for r in routes if r.tag == a.tag), None)
             rows.append(dict(id=account_proof(service, owner, scope, route) if route else "",
-                             refId=ref, mode=mode, deadline=deadline, cycle=route in chosen,
+                             refId=ref, mode=mode, deadline=deadline, reserveInfo=reserve.summary(reservation, a.tag, cycle_end),
+                             reserveEnd=str(cycle_end or "") if reservation.get("released", {}).get(a.tag) != cycle_end else "", cycle=route in chosen,
                              name=prefs["names"].get(a.tag, f"Conta {i}"),
                              kind=workspace_label(a.kind), label=a.label or "E-mail indisponível",
                              active=bool(route and route.granted and selected.get("account") ==
@@ -130,7 +150,9 @@ async def manage(req):
                 pass
         job = (group or {}).get("job")
         lines, events = cycles.overview(service, owner, eligible, chosen)
-        return dict(cycleManual=manual, cycleEnabled=cycle_on, cycleHours=hours,
+        return dict(reserveOn=bool(reservation.get("enabled")), reservePercent=reservation.get("percent", 3),
+                    reserveInfo=reserve.summary(reservation), forecast=reset_plan.summary(forecast), hasForecast=bool(forecast),
+                    cycleManual=manual, cycleEnabled=cycle_on, cycleHours=hours,
                     cycleDetails="\n\n".join(lines) or "Nenhuma conta autorizada para ciclos.",
                     cycleLog=cycles.history(events, limit=None), revision=revision, threshold=threshold, rows=rows, archived=inactive, linked=bool(group), plain=bool(group and group.get("plain")),
                     groups=[dict(id=k, name=names.get(int(k), "Grupo indisponível · …" + k[-4:])) for k in local] +
@@ -165,15 +187,26 @@ async def manage(req):
         except DesktopError as exc:
             raise PanelError(str(exc)) from None
         return dict(message="Alteração salva.")
+    if action == "forecast_preview":
+        date, _, margin = data.get("value", "").rpartition("|")
+        require(margin in ("0", "30", "60", "120"))
+        try:
+            stamp, source = reset_plan.interpret(date, time.time())
+            return dict(summary=reset_plan.preview(stamp, int(margin), source),
+                        cursor=time.strftime("%d/%m/%Y %H:%M UTC", time.gmtime(stamp)) + "|" + margin)
+        except DesktopError as exc:
+            raise PanelError(str(exc)) from None
     if action == "limits":
         if not accounts:
             return dict(ranking=[], limits=[])
-        ranking, overview = [], {}
+        ranking, overview, reports = [], {}, []
         blocks = await collect_usage(gate, owner, scope, project_ref=key, nicknames=prefs["names"], ranking=ranking,
-                                     overview_data=overview)
+                                     overview_data=overview, report_rows=reports)
         require(accounts == list_accounts(gate, owner, scope))
         verify_scope(gate, owner, scope)
+        require([tag for tag, _, _ in reports] == [a.tag for a in accounts])
         return dict(summary=overview.get("text"), bars=overview.get("bars"),
+                    paces=[_windows_pace(status) for _, status, _ in reports],
                     ranking=ranking, limits=["\n".join(b.splitlines()[2:]) for b in blocks])
     require(not service.outbox.busy(), "Há um envio pendente. Conclua-o antes de alterar o cadastro.")
     route = ids.get(data.get("account"))
@@ -199,10 +232,38 @@ async def manage(req):
         require(mode == "auto" or (mode in ("once", "fixed") and index < len(pairs)))
         save_model(service, owner, view, scope, None if mode == "auto" else pairs[index], mode, view.preference)
         return dict(message=f"Preferência salva. Use {command_ref('refresh')} para atualizar o fixado no Telegram.")
+    if action == "reserve":
+        account = deadline_ids.get(data.get("refId"))
+        op, _, number = value.partition("|")
+        require(op in ("set", "toggle", "individual", "inherit", "release"))
+        local = op in ("individual", "inherit", "release")
+        require(not local or account is not None)
+        require(not number or (len(number) <= 12 and number.isascii() and number.isdigit()))
+        try:
+            reserve.change(gate, owner, scope, reservation, "set" if op == "individual" else op,
+                           account.tag if local else None, int(number) if number else None)
+        except DesktopError as exc:
+            raise PanelError(str(exc)) from None
+        return dict(message="Reserva atualizada. Consulte os limites para atualizar o saldo.")
     if action == "threshold":
         require(value in ("0","10","20","30","40","50"))
         capacity_threshold(gate, owner, scope, int(value))
         return dict(message="Alerta de capacidade atualizado.")
+    if action in ("forecast_set", "forecast_clear"):
+        try:
+            stamp, minutes = None, 0
+            if action == "forecast_set":
+                date, _, margin = value.partition("|")
+                require(margin in ("0", "30", "60", "120"))
+                stamp = reset_plan.parse_time(date, time.time())
+                minutes = int(margin)
+            else:
+                require(forecast is not None)
+            updated = reset_plan.save(gate, owner, scope, forecast, stamp, minutes)
+        except DesktopError as exc:
+            raise PanelError("Confira a previsão e atualize o painel." if str(exc) not in
+                             (reset_plan.INVALID, reset_plan.STALE) else str(exc)) from None
+        return dict(message=reset_plan.summary(updated))
     if action == "deadline":
         account = deadline_ids.get(data.get("refId"))
         require(account)
@@ -369,6 +430,8 @@ async def manage(req):
                     require(isinstance(tids, list) and all(isinstance(t, str) for t in tids))
                     batch = await preview(forum, owner, service, tids)
                     notice += "\n".join(f"• {title} · {s['thread_id'][-8:]}" for s, title, _ in batch)
+                    if any(getattr(ctx, "reservation", None) for _, _, ctx in batch):
+                        notice += "\n🔒 Conversas ocupadas terão o envio bloqueado até validar o histórico."
                     notice += ("\n\nCriar tópicos com títulos e limites? Cada envio confirmado poderá "
                                "compartilhar o histórico original com esta conta.")
                 require(await asyncio.to_thread(confirm_at_pc, notice, "Telecode AI · Tópicos"), "Cancelado.")

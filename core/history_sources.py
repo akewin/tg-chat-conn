@@ -60,11 +60,36 @@ class Sources(list):
     def __init__(self):
         super().__init__()
         self.predecessors = []
+        self.compressed = []
 
 
-def predecessor(root, project, path, uid, tid, session, known=()):
+def validate_compressed(entries):
+    """Confere cada fluxo inteiro sem gravar texto descompactado."""
+    from compression import zstd
+    try:
+        remaining = 4 * 1024**3
+        for path, offset in entries:
+            size = 0
+            with zstd.open(path, "rb") as stream:
+                while chunk := stream.read(1024**2):
+                    remaining -= len(chunk)
+                    require(remaining >= 0)
+                    if size < offset <= size + len(chunk):
+                        require(chunk[offset - size - 1] == 10)
+                    size += len(chunk)
+            require(size >= offset)
+    except (EOFError, OSError, zstd.ZstdError, SourceError):
+        raise SourceError("Origem compactada incompleta, inválida ou acima do limite de leitura. Envio bloqueado.") from None
+
+
+def predecessor(root, project, path, uid, tid, session, known=(), guarded=()):
     """A trava de outra conversa não identifica qual segmento ela escreve."""
-    if path.suffix != ".zst" or not canonical_id(session):
+    if not canonical_id(session):
+        return False
+    # Um segmento ainda sem compressão só é elegível sob a guarda de
+    # expose, com identidade própria e diferente do arquivo inicial.
+    plain = path.suffix != ".zst"
+    if plain and (path not in guarded or uid == tid or not path.name.endswith(f"-{tid}_{uid}.jsonl")):
         return False
     try:
         index = root / "state_5.sqlite"
@@ -94,13 +119,18 @@ def predecessor(root, project, path, uid, tid, session, known=()):
                 return False
             base = active.get("history_base") or {}
             parent = base.get("rollout_id") or base.get("thread_id")
-            if parent in seen or base.get("end_byte_offset", 0) <= 0:
+            offset = base.get("end_byte_offset")
+            if parent in seen or type(offset) is not int or offset <= 0:
                 return False
             if parent == uid:
-                return True
+                return not plain or path.stat().st_size >= offset
             seen.add(parent)
             previous = find(root, parent, known)
-            if not previous.name.endswith(f"-{tid}_{parent}.jsonl.zst"):
+            if previous.suffix == ".jsonl":
+                if (previous not in guarded or previous.stat().st_size < offset
+                        or not previous.name.endswith(f"-{tid}_{parent}.jsonl")):
+                    return False
+            elif not previous.name.endswith(f"-{tid}_{parent}.jsonl.zst"):
                 return False
             active = header(previous, project)
         return False
@@ -128,7 +158,7 @@ def expose(stack, home, root, target, tid, project):
     seen, links = {current}, Sources()
     while (base := data.get("history_base")) is not None:
         uid = base.get("rollout_id") or base["thread_id"]
-        require(uid not in seen and len(seen) < 64 and base["end_byte_offset"] > 0)
+        require(uid not in seen and len(seen) < 64 and type(base.get("end_byte_offset")) is int and base["end_byte_offset"] > 0)
         seen.add(uid)
         path = find(root, uid)
         try:
@@ -149,11 +179,14 @@ def expose(stack, home, root, target, tid, project):
         own_segment = (current != tid and data["id"] == tid and path.suffix == ".zst")
         if not own_segment and writer_in_use(data["id"]):
             proof = (root, project, path, uid, data["id"], data.get("session_id"),
-                     tuple(p for p, link, _ in links if p != link))
+                     tuple(p for p, link, _ in links if p != link),
+                     (*[p for p, _, _ in links], path))
             if data["id"] == tid or not predecessor(*proof):
                 raise SourceBusy(data["id"])
             links.predecessors.append(proof)
         require(path.suffix == ".zst" or path.stat().st_size >= base["end_byte_offset"])
+        if path.suffix == ".zst":
+            links.compressed.append((path, base["end_byte_offset"]))
         if home is None:
             links.append((path, path, path.stat()))
             continue

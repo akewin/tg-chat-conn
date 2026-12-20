@@ -60,6 +60,8 @@ EXPAND = "\n▸ "
 def _field(line):
     """Somente rótulos do bot recebem destaque. Todo valor permanece literal."""
     safe = literal(line)
+    if line.startswith("🎯 ") and len(line) > 12 and set(line[2:11]) <= set("─┼●") and "●" in line[2:11]:
+        return f"🎯 <code>{line[2:11]}</code> {literal(line[12:])}"
     if line.startswith("📊 Saldo médio · "):
         return "<b>📊 Saldo médio</b><br>" + "<br>".join(safe.split(" · ")[1:])
     if line.startswith("Leituras · "):
@@ -102,7 +104,9 @@ def panel_html(text, *, tight=False):
         if lines == [DIVIDER]:
             html.append("<hr/>")
             continue
-        if lines[0] == "📝 Prévia da resposta" and len(lines) > 1:
+        if lines[0] == "📊 Metas e cálculo" and title in ("🎯 Risco de sobrar saldo semanal", "🟢 Cota disponível novamente"):
+            html.append("<details><summary>📊 Metas e cálculo</summary>" + _paragraph(lines[1:]) + "</details>")
+        elif lines[0] == "📝 Prévia da resposta" and len(lines) > 1:
             html.append("<blockquote><b>📝 Prévia da resposta</b><br>" + literal("\n".join(lines[1:])) + "</blockquote>")
         elif lines[0].startswith(("⚠", "🚫")):
             html.append("<blockquote>" + "<br>".join(_field(line) for line in lines) + "</blockquote>")

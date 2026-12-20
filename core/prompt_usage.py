@@ -10,7 +10,15 @@ from core.desktop_rpc import DesktopError
 from core.limit_display import availability
 
 EFFORT = {"none":"Sem esforço", "minimal":"Mínimo", "low":"Baixo", "medium":"Médio",
-          "high":"Alto", "xhigh":"Extra alto"}
+          "high":"Alto", "xhigh":"Extra alto", "max":"Máximo", "ultra":"Ultra"}
+
+
+def valid_level(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", value))
+
+
+def level_label(value):
+    return EFFORT.get(value, value.capitalize() if valid_level(value) else "Auto")
 FIELDS = ("totalTokens", "inputTokens", "cachedInputTokens", "outputTokens", "reasoningOutputTokens")
 
 
@@ -23,10 +31,10 @@ def model_id(value):
 
 
 def title(pair):
-    return " · ".join((model_id(pair[0]) or "Padrão", EFFORT.get(pair[1], "Auto")))
+    return " · ".join((model_id(pair[0]) or "Padrão", level_label(pair[1])))
 
 
-async def catalog(rpc):
+async def catalog(rpc, defaults=None):
     result = []
     cursor = None
     for _ in range(10):
@@ -34,9 +42,11 @@ async def catalog(rpc):
         for item in page["data"]:
             model = model_id(item.get("model"))
             if model and not item.get("hidden"):
+                if defaults is not None:
+                    defaults[model] = item.get("defaultReasoningEffort")
                 for effort in item.get("supportedReasoningEfforts", []):
                     level = effort.get("reasoningEffort")
-                    if level in EFFORT and (model, level) not in result:
+                    if valid_level(level) and (model, level) not in result:
                         result.append((model, level))
         cursor = page.get("nextCursor")
         if not cursor:
@@ -49,6 +59,12 @@ def store(service, owner, view, scope):
     return record(service.gate, owner, scope, key, time.time())
 
 
+def recent_account(service, owner, view, scope, now):
+    with store(service, owner, view, scope) as state:
+        latest = max(state.get("usage", {}).values(), key=lambda row: row[0], default=None)
+        return latest[1] if latest and 0 <= now - latest[0] <= 600 else None
+
+
 def choice(service, owner, view, scope):
     with store(service, owner, view, scope) as state:
         return tuple(state.get("once") or state.get("fixed") or ())
@@ -57,7 +73,7 @@ def choice(service, owner, view, scope):
 def configure(service, owner, view, scope, pair, mode, previous):
     if mode not in ("once", "fixed", "auto"):
         raise DesktopError("Opção inválida.")
-    if mode != "auto" and (not pair or not model_id(pair[0]) or pair[1] not in EFFORT):
+    if mode != "auto" and (not pair or not model_id(pair[0]) or not valid_level(pair[1])):
         raise DesktopError("Modelo ou esforço inválido.")
     with store(service, owner, view, scope) as state:
         if tuple(state.get("once") or state.get("fixed") or ()) != previous:
@@ -69,7 +85,7 @@ def configure(service, owner, view, scope, pair, mode, previous):
             state[mode] = [*pair, mode]
 
 
-async def options(service, owner, view):
+async def options(service, owner, view, *, details=False):
     route = service.route
     if not route or service.running or service.outbox.pending(view.thread_id):
         raise DesktopError("Escolha uma conta autorizada e aguarde o fim do envio.")
@@ -79,8 +95,11 @@ async def options(service, owner, view):
         if (account.stamp != view.stamp or thread.get("id") != view.thread_id
                 or thread.get("sessionId") != view.session or not service._in_scope(thread)):
             raise DesktopError(f"Vínculo alterado. Use {command_ref('refresh')}.")
-        pairs = await catalog(rpc)
+        defaults = {}
+        pairs = await catalog(rpc, defaults)
     service._check(owner, route)
+    if details:
+        return pairs, defaults, (thread.get("model"), thread.get("reasoningEffort"))
     return pairs
 
 
@@ -89,12 +108,29 @@ def week(data):
     return status.remaining[1], status.resets[1]
 
 
+async def effective_pair(rpc, original, preference):
+    defaults = getattr(rpc, "defaults", None) or original
+    if preference:
+        return preference[:2], "escolha do Telegram"
+    model, effort = original
+    if not model_id(model) or not valid_level(effort):
+        return defaults, "padrão da sessão"
+    if original != defaults and original not in await catalog(rpc):
+        raise DesktopError(f"Modelo ou esforço da conversa indisponível. Escolha em {command_ref('model')}.")
+    return original, "herdado da conversa"
+
+
 class Meter:
     def __init__(self, client, tid, pair, emit=None):
         self.client, self.tid, self.pair, self.emit = client, tid, pair, emit
         self.started = time.monotonic()
         self.total = [0]*5
         self.previous = None
+        self.measurements = 0
+        self.tools = set()
+        self.origin = ""
+        self.changed = False
+        self.switched = False
         self.next_emit = 0
         self.partial = False
         self.live = True
@@ -120,6 +156,7 @@ class Meter:
             if not delta[0] or delta[0] > total[0]:
                 self.partial = True
                 return
+            self.measurements += 1
             self.previous = total
             self.total = [a+b for a,b in zip(self.total, delta)]
             window = usage.get("modelContextWindow")
@@ -128,6 +165,29 @@ class Meter:
             self.publish()
         except (KeyError, TypeError, ValueError, OverflowError):
             self.partial = True
+
+    def observe_item(self, item):
+        if not isinstance(item, dict) or item.get("type") not in (
+                "mcpToolCall", "dynamicToolCall", "commandExecution", "fileChange",
+                "webSearch", "imageView", "collabAgentToolCall", "imageGeneration"):
+            return
+        key = item.get("id")
+        if isinstance(key, str) and 0 < len(key) <= 150 and len(self.tools) < 1000:
+            self.tools.add(key)
+
+    def efficiency(self):
+        rows = [f"Medições de uso · {self.measurements}  ·  Ações de ferramentas · {len(self.tools)}"]
+        if self.origin:
+            rows.append("Modelo e esforço · " + self.origin)
+        if self.changed:
+            rows.append("Modelo ou esforço diferente do histórico")
+        if self.switched:
+            rows.append("Conta diferente do último envio recente pelo Telegram")
+        if self.measurements > 1:
+            rows.append("A entrada pode incluir contexto processado várias vezes.")
+        if self.previous and self.total[1] and not self.total[2]:
+            rows.append("Nenhum token de entrada em cache registrado.")
+        return rows
 
     def publish(self, final=False):
         self.finished = final
@@ -155,6 +215,8 @@ class Meter:
                 lines.append(f"Contexto da última chamada · ≈{self.window}%")
         else:
             lines.append("Sem contagem confirmada" if self.finished else "Aguardando a primeira medição")
+        if self.finished:
+            lines.extend(self.efficiency())
         if self.total[0] >= 1_000_000:
             lines.append("⚠️ Consumo alto · 1 milhão de tokens ou mais, incluindo cache")
         if self.delta is not None:

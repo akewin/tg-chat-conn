@@ -104,6 +104,17 @@ class Cycles(unittest.IsolatedAsyncioTestCase):
         self.short["resetsAt"] = None
         self.assertEqual(result(), "unknown")
 
+    async def test_frozen_account_does_not_start_a_cycle(self):
+        from core.weekly_reserve import change
+        change(self.service.gate, 42, self.row.scope, {}, "toggle")
+        self.bucket["primary"].update(usedPercent=98, resetsAt=self.now + 9*3600)
+        self.change("start")
+        await self.tick()
+        self.b.prepare.assert_not_awaited()
+        self.b.once.assert_not_awaited()
+        lines, _ = cycles.overview(self.service, 42, [self.row], [self.row])
+        self.assertIn("Reserva semanal protegida", lines[0])
+
     async def test_one_turn_and_no_duplicate_after_restart(self):
         enabled, _, _, selected, _, rev = self.read()
         self.assertFalse(enabled)
@@ -122,6 +133,36 @@ class Cycles(unittest.IsolatedAsyncioTestCase):
             await self.tick()
         self.b.start_turn.assert_not_awaited()
         self.proxy.assert_not_called()
+
+    async def test_weekly_reset_rechecks_without_waiting_for_old_date(self):
+        self.change("start")
+        self.bucket["primary"]["usedPercent"] = 100
+        await self.tick()
+        self.b.once.assert_not_awaited()
+        self.now += 300
+        self.bucket["primary"].update(usedPercent=0, resetsAt=self.now+604800)
+        self.short["resetsAt"] = self.now + 18000
+        with cycles.state_for(self.service, 42, self.row, self.now) as state:
+            state["sample"] = [self.now, 100, 100, self.now+18000, self.now+604800, 0, None]
+        await self.tick()
+        await self.tick()
+        self.b.once.assert_awaited_once()
+
+    def test_reset_override_requires_confirmed_previous_turn_and_both_windows(self):
+        state = dict(cycle_check=["done", self.now+5000],
+                     cycle_log=[dict(at=self.now-900, result="pending")],
+                     history=[[self.now-300, 0, self.now+86400, 30]],
+                     resets=[dict(at=self.now, since=self.now-300, kinds=["early"],
+                                  before=[30,0,0], after=[100,100,0])])
+        self.assertTrue(cycles.recheck(state, self.now))
+        self.assertFalse(cycles.reserve(state, self.now))
+        state["cycle_log"][0]["result"] = "done"
+        state["resets"][0]["after"][0] = 99
+        self.assertFalse(cycles.reserve(state, self.now))
+        state["resets"][0]["after"][0] = 100
+        self.assertTrue(cycles.reserve(state, self.now))
+        self.assertFalse(cycles.recheck(state, self.now+1))
+        self.assertFalse(cycles.reserve(state, self.now+1))
 
     async def test_timeout_is_reserved_and_not_replayed(self):
         self.change("start")

@@ -66,19 +66,31 @@ Desde a 1.27.1, se o executável principal do servidor estiver indisponível no 
 
 Se o diagnóstico indicar uma worktree ausente, confira o diretório de execução das conversas e compare os anexos com `git worktree list --porcelain`. Um anexo antigo pode ser compartilhado por várias conversas. Sua ausência não prova perda do histórico nem autoriza remover o vínculo ou arquivar a origem.
 
+### Origem ausente ao abrir uma conversa ramificada
+
+Desde a 1.33.2, se o Codex informar que falta uma origem ao listar turnos no perfil isolado de uma conta autorizada, o Telecode verifica as dependências indicadas por `history_base` no projeto. A consulta pode vir do botão de um alerta privado. O leitor procura o ID exato de cada segmento em `sessions` e `archived_sessions`, inclusive em arquivos `.jsonl.zst`. O caminho da última parte no índice pode ser diferente da parte usada pela ramificação.
+
+O processo mantém vínculos temporários protegidos contra escrita, verifica os fluxos compactados e os limites em bytes e repete somente a consulta de turnos uma vez. Não altera o índice, não desarquiva a origem e não repete o pedido. Uma origem ambígua, ausente, em uso sem prova de estabilidade ou inválida impede a recuperação. A cadeia aceita até 64 arquivos contando o alvo e até 4 GiB de dados descompactados para verificação. Se a leitura falhar, confira /status antes de repetir o pedido. A aprovação solicitada no Desktop continua independente da leitura do alerta.
+
 Na 1.27.0, em tópicos com histórico recuperado, use /status para conferir as origens e toque em Liberar envio para validar a retomada. Se a origem estiver ocupada, o bot indica o nome quando disponível no mesmo grupo e acompanha a liberação com a retomada automática habilitada. Use /cancelar_aviso para parar. Consultar o estado não cria um aviso.
 
-Uma origem compactada pode pertencer a vários segmentos anteriores da mesma sessão. O executor percorre até 64 segmentos, confere o índice local, o projeto, a sessão, os vínculos e os arquivos originais. Uma origem ainda aberta para escrita continua bloqueada. O acompanhamento não arquiva conversas, não encerra tarefas e não envia pedidos.
+Uma origem pode depender de vários segmentos anteriores da mesma sessão. Em outra conversa ocupada, um segmento numerado ainda sem compressão exige proteção contra escrita, tamanho suficiente e prova de que o arquivo ativo é outro e descende dele. Os intermediários sem compressão também precisam estar protegidos. O executor percorre até 64 segmentos, confere o índice local, o projeto, a sessão, os vínculos e os arquivos originais. Uma origem ainda aberta para escrita continua bloqueada. O acompanhamento não arquiva conversas, não encerra tarefas e não envia pedidos.
+
+A versão 1.30.0 reconhece também o executável assinado do VS Code 26.1215.40051 x64. A [trava](https://github.com/openai/codex/blob/rust-v0.179.0-alpha.5.1/codex-rs/rollout/src/writer_lock.rs) e a [retomada](https://github.com/openai/codex/blob/rust-v0.179.0-alpha.5.1/codex-rs/thread-store/src/local/live_writer.rs) coincidem com as da 0.179.0. A disputa em perfis temporários confirmou um único escritor e a sequência original de turnos com Desktop, VS Code e daemon. Essa admissão não altera o executor escolhido.
 
 A partir da 1.26.1, a lista de versões aceitas também inclui o daemon 0.179.0 x64. A assinatura da OpenAI e o SHA-256 foram conferidos. A [trava de escrita](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/rollout/src/writer_lock.rs) separa a aquisição por conversa e acrescenta uma operação de reparo. A [retomada](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/thread-store/src/local/live_writer.rs) continua protegida. Os testes conferiram a disputa com Desktop e VS Code e os turnos originais recebidos pelo modelo simulado.
 
-O acompanhamento confere os processos do Codex a cada cinco segundos. O código antigo registrava apenas a etapa de verificação de processos. A partir da 1.26.0 o recibo diferencia tempo excedido, executor ausente, caminho indisponível, versão não validada, falha de leitura e inventário inválido. Uma falha transitória de inventário ou de caminho permite uma segunda consulta completa. Se a validação falhar, o bot interrompe o acompanhamento e mantém as proteções. Nenhum prompt é repetido.
+**Conversa disponível e aviso “Nada enviado”**
+
+O indicador verde registra que a conversa estava livre na consulta. Ao confirmar, o bot também precisa identificar o executor e verificar os executáveis do Codex em execução no Windows. Em caso de falha, confira `/status` na mesma conversa. Se o pedido não foi aceito e o rascunho ainda estiver disponível, revise-o antes de confirmar novamente. Se houver recibo pendente, verifique o recibo antes de repetir o pedido.
+
+O acompanhamento confere os processos do Codex a cada cinco segundos. O código antigo registrava apenas a etapa de verificação de processos. A partir da 1.26.0 o recibo diferencia tempo excedido, executor ausente, caminho indisponível, versão não validada, falha de leitura e inventário inválido. Desde a versão 1.30.4, uma falha temporária ao iniciar a consulta, listar processos, obter o caminho ou ler o executável permite uma segunda consulta completa após 250 ms. Arquivo ausente e conflito de compartilhamento têm avisos próprios. Acesso negado ao arquivo, mudança de identidade durante a leitura e versão desconhecida bloqueiam a operação imediatamente. Se a validação falhar, o bot interrompe o acompanhamento e mantém as proteções. Nenhum prompt é repetido.
 
 Para revisar manualmente, abra o tópico original. Se o Codex recebeu o pedido e registrou uma interrupção antes da resposta final, pode já haver trabalho parcial. Evite reenviar o prompt.
 
 1. No tópico original, abra **/status** e toque em **🔎 Verificar recibo**. O aviso também pode aparecer no fim do acompanhamento. Se o botão vencer, abra **/status** novamente.
 2. Confira a conta e a conversa. **✅ Encerrar recibo** remove apenas o recibo local. A confirmação exige o mesmo pedido e turno, evento terminal de interrupção no arquivo original, conta autorizada, fila vazia e ausência de outra execução. Se o Codex Desktop mantiver a trava, o bot também confere a origem no índice local, a fila persistente, os objetivos e as continuações pendentes. Encerrar o recibo preserva a trava. Novos envios e retomadas aguardam a liberação.
-3. Use **📝 Revisar pedido** para ler o turno original e digitar uma nova orientação. Para continuar, escolha **🔄 Continuar tarefa**, confira a instrução, a conta e as permissões e toque em **✅ Enviar continuação**. Só essa última ação solicita um novo turno. O texto orienta o Codex a conferir o trabalho parcial antes de prosseguir. Verifique efeitos externos antes de repetir operações.
+3. Use **📝 Revisar pedido** para ler o turno original e digitar uma nova orientação. Para continuar, escolha **🔄 Continuar tarefa**, confira a instrução, a conta e as permissões e toque em **✅ Enviar continuação**. Só essa última ação solicita um novo turno. O botão apresenta a mensagem “Continue a tarefa interrompida de onde parou.” Verifique efeitos externos antes de repetir operações.
 4. Se o recibo já foi encerrado, **/status** oferece a continuação enquanto a interrupção verificada ainda for o último turno e o envio estiver disponível. Os botões de recibo valem por dois minutos e são de uso único.
 
 Se o envio nunca foi confirmado e o último turno está concluído, confira no PC se a tarefa chegou a executar antes de assumir o encerramento manual. Esse fluxo não oferece continuação automática. Se o vínculo, o histórico, a conta ou o estado da execução não puderem ser validados, o recibo permanece pendente. No privado, use **/status** e **Revisar recibo local** na conta e na conversa do envio. Após encerrar um recibo de interrupção confirmada, **📝 Revisar pedido** abre o histórico com a opção **🔄 Continuar tarefa**. Confira a instrução antes de autorizar o novo turno.
@@ -141,7 +153,7 @@ A verificação compara o ID da conversa, a sessão, o provedor, o último turno
 1. Deixe o PC ligado com o bot em execução. Conclua o trabalho na conversa escolhida e libere-a no PC, inclusive em terminais e automações. O Codex Desktop e o VS Code podem continuar abertos em outras conversas. Trocar de aba pode deixar a anterior carregada por algum tempo.
 2. Abra o último turno da conversa. **Turno anterior** serve para leitura. Volte ao turno recente antes de escrever.
 3. Digite o texto. Confira a conta, o tipo, o título e o projeto. Se o destino estiver errado, cancele. O envio poderá levar o contexto original, inclusive conteúdo anterior, para outra conta ou organização.
-4. Escolha **Enviar e receber esta resposta** ou **Enviar e consultar manualmente**. O acompanhamento automático dura até 2 min 30 s. Use `/status` depois disso. O tempo máximo de execução do bot é de 15 minutos.
+4. Escolha **Enviar e receber esta resposta** ou **Enviar e consultar manualmente**. Se faltar a confirmação de entrega, use `/status` antes de repetir. O tempo máximo de execução do bot é de 15 minutos.
 5. Após a resposta automática, digite a próxima mensagem diretamente. Na consulta manual, confira primeiro **/status**. O bot valida de novo o destino e a disponibilidade antes de enviar. Use **/atualizar** se quiser reler o último turno.
 
 ### Rascunho e troca automática
@@ -165,6 +177,16 @@ Para alternar, termine o envio anterior, escolha outra conta autorizada em `/con
 | `/desparear` | Revoga o pareamento e interrompe o executor do bot. Não desfaz um envio já aceito nem apaga mensagens no Telegram. |
 
 Use o chat privado apenas para conteúdo apropriado ao Telegram. Não envie chaves, segredos ou material que não possa circular no espaço de destino. O login usa o cofre do Windows. A confirmação local é independente da aprovação de cada mensagem.
+
+## Entrega e recuperação
+
+No privado com **Enviar e receber esta resposta** e nos tópicos, o recibo de execução e o diário de entrega são criados juntos. Após a conclusão o bot consulta o turno original pelo identificador do pedido, confere a conta, o projeto e o destino e publica a resposta antes de atualizar a comparação semanal e o fixado. **Enviar e consultar manualmente** continua sob demanda e fica fora das métricas de entrega automática.
+
+Se a leitura falhar ou o bot reiniciar antes de publicar, ele tenta recuperar a resposta por até uma hora a partir da confirmação. O intervalo aumenta até cinco minutos. No privado, a retomada automática e a seleção original salva são necessárias para a recuperação em segundo plano. Em grupos, o vínculo, a versão, o tópico e as permissões precisam continuar válidos. O processo nunca cria outro turno. Em caso de recusa por excesso de solicitações, respeita a espera indicada pelo Telegram.
+
+Se a conexão cair durante a publicação ou faltar confirmação após reinício, o Telegram pode já ter aceitado a mensagem. O bot não publica outra cópia automaticamente. Confira `/status` e leia o original em `/historico`. Isso também vale quando a entrega expirar ou a seleção mudar.
+
+Em **/desempenho**, a preparação vai da confirmação até o aceite do Codex, a execução vai até a observação do fim do turno e a entrega termina no aceite do Telegram. Aceite não indica leitura no celular. A mediana e o P95 usam apenas etapas com as duas marcas de tempo válidas, inclusive o tempo de recuperação. O diário guarda identificadores técnicos, assinaturas, estados, contadores e horários no SQLite dos recibos, sem textos ou títulos. A cada nova reserva automática são descartados registros com mais de 14 dias.
 
 ## Recuperação
 

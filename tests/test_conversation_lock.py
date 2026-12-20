@@ -133,6 +133,51 @@ class WindowsLocks(unittest.TestCase):
                 check_clients(42)
             self.assertEqual(err.exception.stage, "client_timeout")
 
+    def test_read_retry_requires_a_fresh_complete_inventory(self):
+        from core.conversation_lock import ClientCheckError
+        first = SimpleNamespace(stdout=b'["old"]')
+        second = SimpleNamespace(stdout=b'["new"]')
+        with (patch("core.conversation_lock.subprocess.run") as run,
+              patch("core.conversation_lock.time.sleep"),
+              patch("core.conversation_lock._validated_build") as validate):
+            run.side_effect = [first, second]
+            validate.side_effect = [FileNotFoundError("private"), "ok"]
+            check_clients(42)
+            self.assertEqual([c.args[0] for c in validate.call_args_list], ["old", "new"])
+            run.side_effect = [first, second]
+            validate.side_effect = [OSError("private"), None]
+            with self.assertRaises(ClientCheckError) as error:
+                check_clients(42)
+            self.assertEqual(error.exception.stage, "client_version")
+
+    def test_inventory_io_diagnostics_are_private_and_bounded(self):
+        from core.conversation_lock import ClientCheckError
+        from core.desktop_outbox import Receipt
+        from bot.topic_receipt import STAGES
+        sharing = PermissionError("private")
+        sharing.winerror = 32
+        for failure, stage, attempts in (
+            (FileNotFoundError("private"), "client_missing", 2),
+            (sharing, "client_sharing", 2),
+            (PermissionError("private"), "client_denied", 1),
+            (OSError("private"), "client_read", 2),
+            (ClientCheckError("client_changed"), "client_changed", 1),
+            (FileNotFoundError("private"), "client_launch", 2),
+        ):
+            with (self.subTest(stage=stage), patch("core.conversation_lock.subprocess.run") as run,
+                  patch("core.conversation_lock.time.sleep"),
+                  patch("core.conversation_lock._validated_build", side_effect=failure)):
+                run.return_value = SimpleNamespace(stdout=b'["private"]')
+                if stage == "client_launch":
+                    run.side_effect = failure
+                with self.assertRaises(ClientCheckError) as err:
+                    check_clients(42)
+                self.assertEqual(run.call_count, attempts)
+                self.assertEqual(err.exception.stage, stage)
+                self.assertNotIn("private", err.exception.diagnostic())
+                self.assertIn(stage, STAGES)
+                self.assertTrue(Receipt("id", "owner", self.tid, stage).accepted)
+
     def test_cached_hash_invalidated_when_file_changes(self):
         import hashlib
         from core.conversation_lock import _validated_build, _build

@@ -135,6 +135,9 @@ def run_desktop(token, project, allow_input, *, supervise=None, discard_pending=
             await restore_selection(application, paired)
         from bot.desktop_alerts import start_alerts
         start_alerts(application)
+        if allow_input and project:
+            from bot.reliable_delivery import monitor
+            application.bot_data["delivery_task"] = asyncio.create_task(monitor(application))
         if project:
             from core.token_history import maintain
             application.bot_data["stats_task"] = asyncio.create_task(maintain(service))

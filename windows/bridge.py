@@ -209,6 +209,10 @@ def main():
         return emit(asyncio.run(migrate(req, Bot, confirm, acquire_single_instance, release_single_instance)))
     if action == "smoke":
         from bot.desktop import build_desktop_application
+        from bot.topic_lifecycle import step as sync_topic_state
+        assert callable(sync_topic_state)
+        from zoneinfo import ZoneInfo
+        assert ZoneInfo("America/Los_Angeles")
         from core.account_desktop import AccountDesktop
         from core.desktop_outbox import Outbox
         from config import DATA_DIR
@@ -228,10 +232,11 @@ def main():
         op = options["op"]
         audit = Audit()
         if op in ("project_mode", "set_mode"):
-            from core.project_access import configure
+            from core.project_access import configure, postgres_enabled
             root = Path(req["project"])
             if op == "project_mode":
-                return emit("MODE|" + str(configure(AccessGate(), root)))
+                gate = AccessGate()
+                return emit("MODE|" + str(configure(gate, root)) + ("|PG" if postgres_enabled(gate, root) else ""))
             level = options["level"]
             if level and req["input"] is not True:
                 return emit("INVALID")
@@ -245,7 +250,7 @@ def main():
                     gate = AccessGate()
                     if level:
                         audit.history("mode" + str(level))
-                    saved = configure(gate, root, level)
+                    saved = configure(gate, root, level, postgres=options.get("postgres") is True)
                     if not level:
                         audit.history("mode0")
                     return emit("MODE|" + str(saved))
@@ -268,7 +273,7 @@ def main():
     if action == "admin":
         from bot.windows_admin import manage, PanelError
         from core.desktop_rpc import DesktopError
-        write = req["options"]["op"] not in ("panel", "limits", "chats", "charts", "models")
+        write = req["options"]["op"] not in ("panel", "limits", "chats", "charts", "models", "performance", "forecast_preview")
         if write and not acquire_single_instance():
             return emit("DUPLICATE")
         try:

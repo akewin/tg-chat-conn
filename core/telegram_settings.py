@@ -49,7 +49,7 @@ def preferences(gate, owner, scope):
         pin = values["pin"]
         if pin is not None and (type(pin) is not int or pin <= 0):
             raise DesktopError(_INVALID)
-        if any(type(values.get(k, False)) is not bool for k in ("allow_copy", "pin_copy", "alert_previews", "monitor", "live_summaries", "usage_detailed")):
+        if any(type(values.get(k, False)) is not bool for k in ("allow_copy", "pin_copy", "alert_previews", "monitor", "live_summaries", "usage_detailed", "private_reviews")):
             raise DesktopError(_INVALID)
         if type(values.get("auto_restore", True)) is not bool:
             raise DesktopError(_INVALID)
@@ -71,6 +71,10 @@ def preferences(gate, owner, scope):
         keys = values.get("priority_threads", [])
         if (not isinstance(keys, list) or (keys and not values.get("auto_restore", True))
                 or any(not re.fullmatch("[a-f0-9]{64}", key) for key in keys)):
+            raise DesktopError(_INVALID)
+        followers = values.get("global_threads", [])
+        if (not isinstance(followers, list) or not set(followers).issubset(keys)
+                or ("global_account" in values and not re.fullmatch("[a-f0-9]{64}", values["global_account"]))):
             raise DesktopError(_INVALID)
         projects = values.get("auto_switch", [])
         if not isinstance(projects, list) or any(not re.fullmatch("[a-f0-9]{64}", key) for key in projects):
@@ -258,6 +262,14 @@ def set_live_summaries(gate, owner, scope, enabled):
     _save(gate, owner, scope, values)
 
 
+def set_private_reviews(gate, owner, scope, enabled):
+    values = preferences(gate, owner, scope)
+    if security.policy.level or type(enabled) is not bool or values.get("private_reviews", False) == enabled:
+        raise DesktopError(_INVALID)
+    values["private_reviews"] = enabled
+    _save(gate, owner, scope, values)
+
+
 def set_copy(gate, owner, scope, enabled):
     values = preferences(gate, owner, scope)
     if type(enabled) is not bool or values.get("allow_copy", False) == enabled:
@@ -274,6 +286,7 @@ def save_selection(gate, owner, scope, selection, *, enabled=None):
         values["auto_restore"] = enabled
         if not enabled:
             values.pop("priority_threads", None)
+            values.pop("global_threads", None)
             values.pop("release_watches", None)
             for group in forums(values).values():
                 group["topics"] = {}
@@ -316,7 +329,25 @@ def reserve_exclusive(gate, owner, route, tid):
     _save(gate, owner, route.scope, values)
 
 
-def priority_thread(gate, owner, scope, project, saved, enabled=None):
+def global_ref(gate, owner, route):
+    # O projeto deve autorizar o perfil separadamente a cada uso.
+    return gate.usage_catalog_proof(owner, "global-account:v1:" + route.scope,
+                                    [route.tag, route.profile_id, route.kind])
+
+
+def global_account(gate, owner, scope):
+    return preferences(gate, owner, scope).get("global_account")
+
+
+def set_global_account(gate, owner, route, previous):
+    values = preferences(gate, owner, route.scope)
+    if previous != values.get("global_account"):
+        raise DesktopError("A conta global mudou. Reabra as opções.")
+    values["global_account"] = global_ref(gate, owner, route)
+    _save(gate, owner, route.scope, values)
+
+
+def priority_thread(gate, owner, scope, project, saved, enabled=None, *, follow=False):
     """Chave independente da conta, vinculada ao projeto, ID e árvore do privado."""
     if not saved or not saved.get("thread_id") or not saved.get("tree"):
         raise DesktopError(f"Reabra a conversa em {command_ref('chats')}.")
@@ -327,16 +358,22 @@ def priority_thread(gate, owner, scope, project, saved, enabled=None):
             raise DesktopError(EXCLUSIVE)
         return False
     keys = set(values.get("priority_threads", []))
+    followers = set(values.get("global_threads", []))
     if enabled is None:
-        return key in keys
+        return key in (followers if follow else keys)
     if not values.get("auto_restore", True):
         raise DesktopError("Ative a retomada automática em Permissões para salvar a prioridade por conversa.")
-    if type(enabled) is not bool or (key in keys) == enabled:
+    if type(enabled) is not bool or ((key in keys) == enabled and (not enabled or (key in followers) == follow)):
         raise DesktopError("Preferência alterada. Reabra a conversa.")
     if enabled:
         keys.add(key)
     else:
         keys.remove(key)
+    if enabled and follow:
+        followers.add(key)
+    else:
+        followers.discard(key)
+    values["global_threads"] = sorted(followers)
     values["priority_threads"] = sorted(keys)
     _save(gate, owner, scope, values)
 

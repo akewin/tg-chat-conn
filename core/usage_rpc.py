@@ -14,6 +14,12 @@ from core.command_names import command_ref
 from core.desktop_rpc import DesktopError
 from core.login_clipboard import COPY_SECONDS, clear_login, copy_login
 
+class EventError(DesktopError):
+    def __init__(self, stage, message):
+        super().__init__(message)
+        self.stage = stage
+
+
 logger = logging.getLogger(__name__)
 LIMIT_PARAMS = {"excludeResetCreditDetails": True}
 _READ = {
@@ -25,6 +31,14 @@ _WINDOWS_ENV = {
     "PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP",
     "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
 }
+
+
+class IdentityError(DesktopError):
+    pass
+
+
+class CommunicationError(DesktopError):
+    pass
 
 
 class LoginRequired(DesktopError):
@@ -152,10 +166,12 @@ class UsageRPC:
     async def _receive(self):
         raw = await self.process.stdout.readline()
         if not raw:
-            raise DesktopError("O Codex encerrou a consulta de limites.")
+            raise EventError("rpc_closed", "O Codex encerrou a consulta de limites.")
         msg = json.loads(raw)
+        if not isinstance(msg, dict):
+            raise EventError("rpc_invalid", "Evento inválido do Codex.")
         if "method" in msg and "id" in msg:
-            raise DesktopError("Pedido inesperado do servidor de limites.")
+            raise EventError("rpc_request", "Pedido inesperado do servidor de limites.")
         return msg
 
     def response_error(self, method, reason):
@@ -172,6 +188,11 @@ class UsageRPC:
                 reason = str(msg["error"].get("message", "")).lower()
                 if re.search(r"\b401\b", reason) or "token_revoked" in reason:
                     raise LoginRequired()
+                if method in ("account/read", "account/rateLimits/read"):
+                    if re.search(r"\b403\b|invalid_grant|invalid_token", reason):
+                        raise IdentityError("O Codex não confirmou o acesso ao espaço.")
+                    if re.search(r"\b(?:408|429|50[0234])\b|timeout|timed out|connection reset|connection refused", reason):
+                        raise CommunicationError("Comunicação temporariamente indisponível.")
                 raise self.response_error(method, reason)
             return msg["result"]
 
@@ -281,7 +302,10 @@ async def run_profile(home, client_type, *, conversation=False, native=False, pr
             raise DesktopError("Índice local de conversas incompatível ou indisponível.")
         env["CODEX_SQLITE_HOME"] = str(desktop)
         command.extend(["-c", 'web_search="disabled"', "-c", "features.apps=false",
-                        "-c", "features.memories=false", "-c", "features.shell_tool=false"])
+                        "-c", "features.memories=false", "-c", "features.shell_tool=false",
+                        "-c", "features.view_image=false",
+                        "-c", "features.image_generation=false", "-c", "features.computer_use=false",
+                        "-c", "features.browser_use=false", "-c", "features.unified_exec=false"])
     if project_channel:
         from core.project_channel import options
         if not conversation:

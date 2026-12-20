@@ -18,6 +18,7 @@ from core.desktop_rpc import DesktopError
 from core.login_clipboard import COPY_SECONDS
 from core.consumption import observed
 from core.limit_display import codex_bucket
+from core.usage_rpc import CommunicationError, EventError, IdentityError, LoginRequired
 from core.usage_rpc import login_destinations, profile_connection, retire_profile, usage_root
 
 
@@ -114,7 +115,7 @@ def identify(gate, owner, identity):
     return gate.desktop_accounts(owner, identity.fingerprint)[1]
 
 
-async def account_emails(gate, owner, scope, accounts, visible, *, limits=None, active=None, desktop=None, display_cache=None):
+async def account_emails(gate, owner, scope, accounts, visible, *, limits=None, active=None, desktop=None, display_cache=None, failures=None):
     """Consultar uma vez por sessão. Nunca persistir endereços ou retornos brutos."""
     now = time.time()
     slots = asyncio.Semaphore(4)
@@ -130,13 +131,14 @@ async def account_emails(gate, owner, scope, accounts, visible, *, limits=None, 
                     if (identify(gate, owner, identity) != row.tag
                             or (row.kind and identity.workspace_type != row.kind)
                             or (row.label and identity.label != row.label)):
-                        return
+                        raise IdentityError("Perfil não confirmado.")
                     if email := identity.display_email:
                         emails[row.tag] = email
                     if limits is not None:
                         cached = display_cache.get(row.tag) if display_cache is not None else None
                         if (cached and time.monotonic() < cached[0]
-                                and all(not t or t > time.time() for t in (*cached[1].resets, cached[1].expiry))
+                                and all(not t or t > time.time() for t in (*cached[1].resets, cached[1].expiry,
+                                                                        getattr(cached[1], "forecast_until", None)))
                                 and (cached[1].overdue or not cached[1].target or cached[1].target > time.time())):
                             verify_scope(gate, owner, scope)
                             limits[row.tag] = cached[1]
@@ -145,7 +147,15 @@ async def account_emails(gate, owner, scope, accounts, visible, *, limits=None, 
                         limits[row.tag] = observed(gate, owner, scope, row.tag, data, now)
                         if display_cache is not None and None not in limits[row.tag].remaining[:2]:
                             display_cache[row.tag] = (time.monotonic() + 5, limits[row.tag])
-        except (DesktopError, TimeoutError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        except (DesktopError, TimeoutError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            if failures is not None:
+                if isinstance(exc, LoginRequired):
+                    failures[row.tag] = "expired"
+                elif isinstance(exc, IdentityError):
+                    failures[row.tag] = "identity"
+                elif (isinstance(exc, (TimeoutError, ConnectionError, CommunicationError))
+                      or isinstance(exc, EventError) and exc.stage == "rpc_closed"):
+                    failures[row.tag] = "communication"
             # Uma sessão expirada não impede a seleção das outras.
             return
 
@@ -159,17 +169,17 @@ async def checked_limits(rpc, gate, owner, scope, tag, identity, *, details=Fals
     """Vincular a cota à identidade antes e depois da consulta, inclusive em troca de sessão."""
     verify_scope(gate, owner, scope)
     if identify(gate, owner, identity) != tag:
-        raise DesktopError("O perfil conectado pertence a outro espaço.")
+        raise IdentityError("O perfil conectado pertence a outro espaço.")
     data = await rpc.call("account/rateLimits/read", {"excludeResetCreditDetails": not details})
     after = await login(rpc)
     verify_scope(gate, owner, scope)
     expected = json.loads(identity.fingerprint)[1]
     if identity != after or data.get("accountId") != expected:
-        raise DesktopError("O Codex não confirmou o espaço dos limites.")
+        raise IdentityError("O Codex não confirmou o espaço dos limites.")
     snapshot = codex_bucket(data)
     kind = workspace_type(snapshot.get("planType"))
     if kind and identity.workspace_type and kind != identity.workspace_type:
-        raise DesktopError("O plano retornado pertence a outro tipo de espaço.")
+        raise IdentityError("O plano retornado pertence a outro tipo de espaço.")
     return data
 
 

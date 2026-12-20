@@ -154,6 +154,33 @@ class Sources(unittest.TestCase):
             links = self.open(stack)
             self.assertEqual(len(links), 2)
             verify(links)
+        middle.unlink()
+        plain = middle.with_suffix("")
+        write(plain, self.uid, self.uid)
+        for home in (None, self.home):
+            write(segment, intermediate, self.uid)
+            with segment.open("ab") as writer, ExitStack() as stack:
+                links = expose(stack, home, self.root, self.target, self.tid, self.project)
+                self.assertEqual(len(links.predecessors), 2)
+                writer.write(b"\n")
+                writer.flush()
+                verify(links)
+                for path in links[0][:2]:
+                    with self.assertRaises(PermissionError):
+                        path.open("ab").close()
+                db.execute("UPDATE threads SET rollout_path=?", (str(plain),))
+                db.commit()
+                with self.assertRaises(DesktopError):
+                    verify(links)
+            self.assertEqual(plain.stat().st_nlink, 1)
+            db.execute("UPDATE threads SET rollout_path=?", (str(segment),))
+            db.commit()
+        segment.write_bytes(segment.read_bytes().replace(b'"end_byte_offset": 1', b'"end_byte_offset": 999999'))
+        with self.assertRaises(DesktopError), ExitStack() as stack:
+            self.open(stack)
+        write(segment, intermediate, str(uuid4()))
+        with self.assertRaises(DesktopError), ExitStack() as stack:
+            self.open(stack)
         self.write(self.target, self.tid, self.project, dict(thread_id=self.uid, end_byte_offset=1))
         write(segment, self.uid, self.uid)
         with ExitStack() as stack:
@@ -171,6 +198,52 @@ class Sources(unittest.TestCase):
                 verify(links)
         self.assertFalse(link.exists())
         self.assertEqual(compressed.stat().st_nlink, 1)
+
+    def test_private_branch_retries_only_the_read(self):
+        import asyncio
+        from compression import zstd
+        from unittest.mock import AsyncMock
+        from core.conversation_rpc import ConversationRPC, MissingHistory
+        archived = self.root / "archived_sessions" / (self.source.name + ".zst")
+        archived.parent.mkdir()
+        raw = self.source.read_bytes()
+        archived.write_bytes(zstd.compress(raw))
+        self.source.unlink()
+        self.write(self.target, self.tid, self.project, dict(thread_id=self.uid, end_byte_offset=len(raw)))
+        params = {"threadId": self.tid}
+        thread = dict(id=self.tid, path=str(self.target), cwd=str(self.project),
+                      historyMode="paginated", modelProvider="openai", sessionId=self.tid)
+        rpc = ConversationRPC(None)
+        rpc.private_reader, rpc.project, rpc.home = True, self.project, self.home
+        rpc.sources = None
+        rpc._request = AsyncMock(side_effect=[{"thread": thread}, MissingHistory("missing"), {"data": [1]}])
+        async def run():
+            await rpc.call("thread/read", params)
+            self.assertEqual(await rpc.call("thread/turns/list", params), {"data": [1]})
+            with self.assertRaises(DesktopError):
+                await rpc.call("thread/turns/list", {"threadId": self.uid})
+        with ExitStack() as stack, patch.object(Path, "home", return_value=self.root.parent):
+            self.root.rename(self.root.parent / ".codex")
+            self.root = self.root.parent / ".codex"
+            archived = self.root / "archived_sessions" / archived.name
+            thread["path"] = str(self.root / "sessions/2026/12/16" / self.target.name)
+            rpc.handles = stack
+            asyncio.run(run())
+            self.assertTrue(rpc.sources[0][1].samefile(archived))
+            self.assertEqual([c.args[0] for c in rpc._request.await_args_list],
+                             ["thread/read", "thread/turns/list", "thread/turns/list"])
+        self.assertFalse(rpc.sources[0][1].exists())
+        self.assertEqual(zstd.decompress(archived.read_bytes()), raw)
+
+    def test_reject_truncated_or_invalid_cut(self):
+        from compression import zstd
+        from core.history_sources import validate_compressed, SourceError
+        raw = self.source.read_bytes()
+        compressed = zstd.compress(raw)
+        for data, offset in ((compressed[:-1], len(raw)), (compressed, len(raw)+1), (compressed, 2)):
+            self.source.write_bytes(data)
+            with self.assertRaises(SourceError):
+                validate_compressed([(self.source, offset)])
 
     def test_archived_compressed_read_only(self):
         from compression import zstd

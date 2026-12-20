@@ -21,6 +21,7 @@ Nos grupos use `/conta` para a conversa vinculada. A administração de todas as
 | Português | English | O que faz |
 | --- | --- | --- |
 | `/idioma` | `/language` | Escolhe o idioma das sugestões e da ajuda no privado e nos grupos autorizados. |
+| `/esforco` | `/effort` | Altera só o esforço do modelo atual. |
 | `/modelo` | `/model` | Configura o modelo e o esforço da conversa. |
 | `/ciclos` | `/cycles` | Configura os [ciclos automáticos de 5h](LIMITES.md#ciclos-automáticos-de-5h) por conta, somente no privado com envio habilitado. |
 | `/renovacoes` | `/resets` | Consulta o histórico de recargas e configura avisos. |
@@ -37,6 +38,7 @@ Nos grupos use `/conta` para a conversa vinculada. A administração de todas as
 | **🔓 Liberar conversa do PC** | — | Aparece no último turno concluído quando há uma trava. Confirme para acompanhar a liberação e conferir o histórico. Se a trava persistir, use a [liberação assistida](CONVERSAS.md#liberar-conversa-do-pc). |
 | `/status` | `/status` | Exibe título, conta, situação do envio e limites da conta vinculada à conversa. No tópico, permite [revisar recibos e continuar tarefas interrompidas](CONVERSAS.md#retomar-um-turno-interrompido). Use `/limites` para comparar contas e ver as datas e horas de renovação. |
 | `/contas` | `/accounts` | Mostra o total, os saldos por situação e os e-mails confirmados. Permite cadastrar contas, editar apelidos e configurar a troca automática. Com entrada habilitada permite autorizar, selecionar ou revogar o perfil por projeto. Em leitura, mostra a conta do servidor local. |
+| `/desempenho` | `/performance` | No privado, mostra o resultado dos envios automáticos e os tempos por etapa nas últimas 24 horas. Consulte [entrega e recuperação](CONVERSAS.md#entrega-e-recuperação). |
 | `/consumo` | `/consumption` | Abre [gráficos de tokens, cotas e comparativo semanal](CONSUMO.md) com filtros e exportação PNG no privado. |
 | `/limites` | `/usage` | Consulta os espaços em paralelo. Exibe [disponibilidade, barras de saldo e vencimentos](LIMITES.md#disponibilidade-e-prioridade). |
 | `/seguranca` | `/security` | Mostra o [modo do projeto](WINDOWS.md#execução-pelo-telegram), o nível, a duração da sessão restrita e como acessar a [Central de Segurança](WINDOWS.md#central-de-segurança) pelo PC. |
@@ -58,7 +60,9 @@ Use **/limites → Alerta geral** para escolher o percentual e **/consumo → Ca
 
 ## Modelo e esforço por conversa
 
-Com uma conta autorizada, abra uma conversa em **/conversas** e use **/modelo** no privado ou no próprio tópico. Escolha a combinação oferecida pelo Codex e toque em **Fixar na conversa** ou **Apenas próximo envio**. A preferência vale para o mesmo projeto e a mesma árvore da conversa, inclusive ao trocar de conta. Um envio aceito consome a opção temporária e restaura a preferência fixa anterior. **Padrão do Codex** remove ambas. Sem preferência, vale a configuração resolvida pelo Codex ao retomar. O modelo informado pelo histórico pode diferir do padrão da sessão de envio.
+Com uma conta autorizada, abra uma conversa em **/conversas** e use **/modelo** no privado ou no próprio tópico. Escolha o modelo e, se necessário, o esforço oferecido pelo Codex e toque em **Fixar na conversa** ou **Apenas próximo envio**. A preferência vale para o mesmo projeto e a mesma árvore da conversa, inclusive ao trocar de conta. Um envio aceito consome a opção temporária e restaura a preferência fixa anterior. **Padrão do Codex** remove ambas. Sem preferência, vale a configuração resolvida pelo Codex ao retomar. O modelo informado pelo histórico pode diferir do padrão da sessão de envio.
+
+Use **/esforco** para aplicar um nível com um toque. Toque primeiro em **📌 Nesta conversa** para mudar para **1️⃣ Só o próximo envio**. Atalhos como **/esforco alto**, **/esforco max 1x** e **/effort xhigh** preservam o modelo. **/esforco auto** fixa o nível padrão anunciado para o modelo atual. Máximo e Extra alto são níveis distintos. Se o modelo atual não puder ser confirmado, selecione-o em **/modelo**.
 
 O catálogo é consultado na conta escolhida. A oferta não garante acesso nem saldo. Se o modelo deixar de estar no catálogo da conta de envio, o bot recusa a seleção antes de enviar. Se o pedido for recusado pelo provedor, confira **/status** antes de repetir. Alterar uma preferência não abre um turno nem reescreve mensagens. O próprio Codex pode registrar o modelo usado no histórico.
 
@@ -70,9 +74,9 @@ No detalhe dos tokens, a porcentagem em cache usa a entrada como base. Por exemp
 
 No modo Desktop, a confirmação do pedido vira um painel no privado ou no tópico. A primeira linha mostra a atividade atual e o tempo decorrido. Logo abaixo, 👤 identifica a conta que recebeu o pedido pelo apelido e tipo. Sem apelido, aparece o número da conta e o tipo. O rodapé reúne modelo, esforço e até duas etapas anteriores. O bot verifica mudanças a cada três segundos. Depois de meio minuto, o relógio avança a cada 15 segundos, mas uma mudança de atividade ou de medição pode aparecer antes.
 
-O ícone acompanha a etapa do pedido. ⚙️ indica execução, 🧠 análise, 🔎 pesquisa e ✍️ escrita. ✋ indica que uma ação do projeto aguarda aprovação e o texto informa se ela deve ser feita no privado ou no PC. Quando o Codex informa falha ou interrupção, ⚠️ aparece no recibo. O Telegram reproduz a animação no próprio cliente. A reprodução no cabeçalho pode variar. Se o formato for recusado, o bot mantém os ícones comuns e os textos.
+O ícone acompanha a etapa do pedido. ⚙️ indica execução, 🧠 análise, 🔎 pesquisa e ✍️ escrita. ✋ indica que uma ação do projeto aguarda aprovação e o texto informa se ela deve ser feita no tópico, no privado ou no PC. Quando o Codex informa falha ou interrupção, ⚠️ aparece no recibo. O Telegram reproduz a animação no próprio cliente. A reprodução no cabeçalho pode variar. Se o formato for recusado, o bot mantém os ícones comuns e os textos.
 
-- **💭 Resumo do Codex** abre a última seção pública completa e aprovada pelo filtro de privacidade. Quando outra seção fica pronta, o painel substitui a anterior. Textos parciais e raciocínio interno ficam de fora. Se não houver resumo disponível, o painel continua mostrando a atividade e o consumo.
+- **💭 Resumo do Codex** abre a última seção pública completa e aprovada pelo filtro de privacidade. Quando outra seção fica pronta, o painel substitui a anterior. Textos parciais e raciocínio interno ficam de fora. O bot não solicita geração extra de resumo. Se não houver resumo disponível, o painel continua mostrando a atividade e o consumo.
 - **⚡ Total de tokens** abre entrada e saída. O cache já faz parte da entrada e os tokens de raciocínio já fazem parte da saída. Quando disponíveis, o bloco também mostra o contexto da última chamada e a variação semanal da conta. Essa variação pode incluir outras conversas da mesma conta. A medição pode chegar só no fim. A indicação de contagem parcial e o alerta de consumo alto ficam visíveis mesmo com o bloco fechado.
 
 O tamanho da fonte do rodapé e a apresentação dos blocos dependem do cliente do Telegram. Sem Rich Text, o bot usa citações expansíveis e itálico.
@@ -111,19 +115,27 @@ Os atalhos principais funcionam sem temporizador. Durante a execução do bot, o
 
 ### Desenvolver pelo Telegram
 
-No privado, consulte **/seguranca**. O modo do projeto aparece também na confirmação de envio. No fixado, 💬 indica Conversa, 🔎 Análise e 🛠 Desenvolvimento. Para mudar, use [Segurança no Windows](WINDOWS.md#execução-pelo-telegram).
+No privado, consulte **/seguranca**. O modo do projeto aparece também na confirmação de envio. No fixado, 💬 indica Conversa, 🔎 Análise e 🛠 Desenvolvimento e 📲 Desenvolvimento remoto. Para mudar, use [Segurança no Windows](WINDOWS.md#execução-pelo-telegram).
 
 Com Desenvolvimento habilitado, abra a conversa em **/conversas** ou no tópico já vinculado. Exemplo de pedido para um projeto de teste com um arquivo de exemplo.
 
 > Leia exemplo.py, troque apenas o texto de boas-vindas para “Olá” e solicite a verificação git-check.
 
-1. Confira a conta, o projeto e a conversa antes de enviar. Mesmo se você iniciou no grupo, o bot pede aprovação **no privado**. Verifique o caminho e cada trecho removido ou inserido.
-2. Escolha **Aprovar uma vez** ou **Recusar** em até 90 segundos. Sem aprovação, essa edição não é aplicada. Cada gravação aprovada é independente. Recusar a próxima não desfaz as anteriores.
-3. Se o bot solicitar uma verificação ou commit, leia o comando e a advertência no Windows. A confirmação vale por 90 segundos. Confira o resultado em **/status** e revise o diff no PC antes de executar código.
+1. Confira a conta, o projeto e a conversa antes de enviar. No nível Padrão, aprove no tópico de origem do grupo privado autorizado. Em **Permissões do Telegram → Aprovações**, alterne entre **No tópico** e **Só privado**. Nos níveis Protegido e Restrito, em grupos sem tópicos e em conversas privadas, a revisão aparece no privado. Verifique o caminho e cada trecho removido ou inserido.
+2. Use **Revisar próxima parte** até o fim e escolha **Aprovar uma vez** ou **Recusar** em até 5 minutos no total. Só a última parte permite gravar a edição inteira. Confira a confirmação de gravação. Se faltar confirmação, confira o arquivo antes de repetir. Sem aprovação, essa edição não é aplicada. Cada gravação aprovada é independente. Recusar a próxima não desfaz as anteriores.
+3. Para aprovar comandos pelo celular, ative **Segurança → Execução pelo Telegram → Desenvolvimento remoto → Aplicar ao projeto** no Windows. O bot mostra o comando exato e o aviso de risco no destino de revisão. Confira o código antes de tocar em **Aprovar uma vez** em até 5 minutos. O tempo restante é atualizado aproximadamente a cada 30 segundos. Se o prazo do comando acabar, use **Revisar novamente** em até 1 minuto. O botão abre uma nova revisão de uso único se ainda houver tempo no turno e a pasta continuar válida. A execução exige nova aprovação. A mensagem acompanha o tempo de execução e recebe o resultado com códigos de erro reconhecidos. No Desenvolvimento comum ou no nível Restrito, o comando exige confirmação no PC em até 90 segundos.
+
+O bot encaminha o texto digitado sem acrescentar instruções de comportamento. A descrição da ferramenta informa as operações, os limites e as aprovações exigidas. Uma recusa vale para aquela proposta. Você pode escrever “continue” ou especificar a alteração desejada na mesma conversa. Cada gravação exige aprovação própria. A ferramenta pode agrupar de duas a oito substituições sem sobreposição no mesmo arquivo. A prévia inclui todas e a decisão vale para o conjunto. Se o original mudar ou um trecho falhar, nenhuma delas é gravada. A aprovação de uma edição não autoriza testes, builds ou commits.
 
 Esses botões atendem somente ao pedido iniciado pelo bot. Avisos de outras janelas do Codex continuam exigindo ação no PC.
 
-### Alertas do Desktop
+### Contas recomendadas
+
+Use **/top3** no privado para consultar até três contas autorizadas para envio no projeto, na ordem da troca automática. Cada linha mostra o saldo semanal disponível e um fator de prioridade. A consulta não troca a conta. Nos avisos de esgotamento, o bot exclui a conta esgotada e usa medições dos últimos cinco minutos e meio.
+
+## Alertas do Desktop
+
+Após duas falhas consecutivas na consulta de uma conta, o monitor avisa no privado. Falhas de comunicação são verificadas novamente pelo bot. Se a sessão expirou, reconecte o espaço no PC. Se a identidade não foi confirmada, confira a conta e o espaço em /contas. Dados incompletos geram um aviso sem pedir login. Após um alerta entregue, a primeira leitura válida dos dois saldos no monitor gera um aviso de recuperação, mesmo com saldo zerado. O monitor mantém esse estado em memória até reiniciar ou mudar o pareamento.
 
 O bot inicia com alertas ativos. Abra **/menu → 🔐 Permissões → Alertas do Desktop → 🔕 Desativar alertas** para silenciar o monitor ou **🔔 Ativar alertas** para voltar a receber avisos. A escolha fica nas preferências assinadas do pareamento. Desativar preserva as respostas solicitadas, o acompanhamento de envios e a seleção atual.
 
@@ -134,7 +146,7 @@ O bot inicia com alertas ativos. Abra **/menu → 🔐 Permissões → Alertas d
 - **Perguntas e aprovações** — o canal local do Codex é consultado aproximadamente a cada 30 segundos. Como o canal pode não enxergar outra janela, o monitor também verifica novos registros locais das conversas identificadas como Codex Desktop e autorizadas no projeto. Ele detecta chamadas de ferramentas de pergunta ou atenção. Lê o cabeçalho e trechos recentes dos arquivos de sessão modificados em modo somente leitura, sem guardar ou enviar o conteúdo das linhas. Perguntas em texto livre podem passar sem aviso. Responda ou aprove no PC. O alerta não concede autorização.
 - **💬 Abrir conversa** — verifica o pareamento, a pasta, a permissão e a visibilidade atual do ID. Abre a leitura do turno original no Telegram sem trocar a conta nem o fixado. Ao abrir, o painel anterior de confirmação deixa de valer. Quando a conta de envio coincide, **📌 Selecionar conversa** permite tornar essa conversa ativa.
 
-O [hook local do Codex](https://learn.chatgpt.com/docs/hooks) pode complementar o canal quando o Desktop roda em outro processo. Revise no Codex os eventos **PermissionRequest** e **PreToolUse** do Telecode AI. O segundo é restrito a ferramentas de pergunta compatíveis. O hook não interpreta perguntas em texto livre. O Codex entrega a entrada da chamada localmente. O script isolado descarta os argumentos, não responde ao pedido e grava somente o hash do turno, o tipo e o horário na caixa local do projeto. O monitor exige turno em andamento e autorização de leitura. Um aviso pode chegar após você já ter respondido.
+O [hook local do Codex](https://learn.chatgpt.com/docs/hooks) pode complementar o canal quando o Desktop roda em outro processo. Revise no Codex os eventos **PermissionRequest** e **PreToolUse** do Telecode AI. O segundo é restrito a ferramentas de pergunta compatíveis. O hook não interpreta perguntas em texto livre. O Codex entrega a entrada da chamada localmente. O script isolado descarta os argumentos, não responde ao pedido e grava somente o hash do turno, o tipo e o horário na caixa local do projeto. O monitor exige turno em andamento e autorização de leitura. Para aprovações, o hook apenas antecipa a consulta. O bot exige duas confirmações de espera pelo Codex com pelo menos cinco segundos de intervalo. Se o canal não enxergar a janela, não haverá aviso de aprovação. Durante a execução do monitor, o bot agrupa a espera contínua por conversa, turno e conta e edita o aviso ao confirmar o fim da pendência. O encerramento não indica se a ação foi aceita ou recusada.
 
 A caixa fica em `%LOCALAPPDATA%\TeleCodeAI\alerts`, separada dos históricos do Codex. O monitor descarta sinais com mais de dois minutos. Sem renovação pelo bot, a gravação para em até 75 segundos. Para desligar a integração no próprio Codex, desative os dois hooks nas configurações de Hooks. Para silenciar os alertas do bot use Permissões no Telegram.
 
@@ -158,11 +170,23 @@ No privado com envio habilitado, abra **/contas → Opções de contas → Geren
 
 Antes de arquivar ou remover, conclua os envios, troque a conta dos tópicos vinculados e ajuste a sincronização dos grupos para outra conta ou para o modo manual. Para remover uma conta com envios autorizados, revogue os envios em cada projeto ou arquive primeiro. Nenhuma dessas ações exclui a conta da OpenAI.
 
+## Reserva semanal
+
+No privado, abra **/contas → Opções de contas → ❄️ Reserva semanal**. Use **Ajustar percentual padrão** para escolher de 1 a 15% e **Ativar reserva → Confirmar** para incluir as contas atuais e futuras. Começa desativada, com padrão de 3%.
+
+Selecione uma conta para definir um teto próprio, excluir com 0%, voltar ao padrão ou confirmar **🔓 Liberar neste ciclo**. Se o botão não aparecer, consulte **/limites** e confira se a proteção está ativa e se o vencimento semanal foi identificado. O próximo ciclo volta a usar a regra salva. Alterar o percentual individual também encerra a liberação manual.
+
+Acompanhe o saldo livre e o horário estimado em **/limites**. Ao atingir a reserva, a troca automática pode escolher outra conta autorizada. Em uma conversa exclusiva, libere a reserva ou aguarde. Confira [os cálculos e as limitações](LIMITES.md#reserva-semanal-inteligente).
+
 ## Prazo de consumo
+
+**🌐 Reset geral** fica no privado em **/contas → Opções de contas → 🎯 Prazos de consumo**. Toque em **Definir previsão**, informe uma data futura no formato `DD/MM/AAAA HH:MM` do PC ou acrescente `UTC`, `PST`, `PDT` ou `PT`. Também é possível colar no editor um aviso como `tomorrow by 4pm PST` ou `Codex reset by Dec 20, 00:00 UTC`. Sem ano, o horário deve estar nos próximos sete dias. O bot não abre links nem usa o percentual de confiança para tomar decisões.
+
+Revise a conversão do horário de origem para o horário do PC, escolha **Sem margem**, **30**, **60** ou **120 minutos** de antecipação e toque em **Aplicar a todas**. Confira o resultado em /limites. Para cancelar uma previsão já aplicada, use **Remover previsão → Confirmar remoção**. Só há uma previsão ativa por pareamento e ela não substitui os prazos individuais. Veja as [regras do prazo geral](LIMITES.md#prazo-geral-para-reset-previsto).
 
 No chat privado do bot, acesse **/contas → Opções de contas → 🎯 Prazos de consumo → conta**. Todo o ajuste pode ser feito pelo Telegram com o bot em execução, sem abrir o painel do Windows ou confirmar no PC.
 
-- **📅 Data fixa** aceita uma data futura no horário do PC, por exemplo `21/12/2026 18:30`. Vale somente no ciclo atual. Se a data passar e houver saldo semanal, a conta mantém prioridade enquanto estiver disponível.
+- **📅 Data fixa** aceita uma data futura no horário do PC, por exemplo `21/12/2026 18:30`. Uma data futura permanece salva mesmo se o saldo zerar ou a cota renovar antes dela. Se a data passar e houver saldo semanal, a conta mantém prioridade enquanto estiver disponível.
 - Para recuperar um prazo apagado por uma versão anterior, selecione **📅 Data fixa** e digite novamente a última data e hora registradas para essa conta no ciclo atual. A recuperação exige uma amostra local dessa meta, saldo semanal e nenhuma outra meta ativa. A atualização por si só não restaura datas removidas.
 - **🔁 Antecipação recorrente** aceita de 1 a 167 horas. Envie `24` para antecipar a meta em um dia toda semana.
 - **Remover prazo** volta a usar a renovação real. Escolher outro modo substitui a meta. **Cancelar** preserva a anterior.
@@ -178,6 +202,12 @@ Para levar a conversa ao grupo, use **/topicos → Administrar grupo → 🔒 T�
 A conta fica fixa no Telecode AI. A escolha manual, a prioridade por conversa e a troca por esgotamento não podem substituir a conta de uma conversa exclusiva. Para usar outra, abra outra conversa. Se a autorização for revogada, o envio fica bloqueado. O Codex Desktop e outros clientes externos não são controlados por essa regra.
 
 Ao alterar o apelido pelo Telegram ou pelo Windows, o bot atualiza a conversa, os tópicos vinculados e os fixados correspondentes. Remover o apelido restaura o nome padrão da conta. Os identificadores e o histórico são mantidos. Se a conversa estiver em uso ou o Telegram não confirmar a alteração, o bot tenta de novo nos ciclos de sincronização usando o apelido mais recente.
+
+## Conta global
+
+No privado, abra **/contas → Opções de contas → 🌐 Conta global**, escolha o perfil e confirme. No tópico, use **/conta → 🌐 Seguir global**. No privado, abra a conversa em **/conversas** e toque em **🌐 Seguir global**. Confirme em cada conversa. A seleção do privado e os vínculos dos tópicos são independentes.
+
+Mudar a conta global só afeta os vínculos que você marcou. A conta exibida pode continuar sendo a anterior até o próximo pedido. O bot confere a autorização no projeto, o saldo e o histórico original antes de enviar. Se o destino mudar durante a revisão, confirme novamente. Sem acesso, o envio fica bloqueado. Para sair, toque em **📌 Manter a conta atual**. No privado volta a valer a regra do projeto.
 
 ## Prioridade por conversa
 

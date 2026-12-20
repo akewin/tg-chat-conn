@@ -66,7 +66,10 @@ def renewal_messages(label, status, events, selected, previous):
     if not five or not week:
         reason = "limites esgotados" if not five and not week else (
             "limite semanal esgotado" if not week else "limite de 5h esgotado")
-        availability = "🔒 Conta indisponível · " + reason
+        from core.limit_display import exhausted_countdown
+        availability = "🔒 Conta indisponível · " + reason + "\n" + exhausted_countdown(status, time.time())
+    elif getattr(status, "frozen", False):
+        availability = "❄️ Saldo semanal reservado"
     elif status.eligible:
         availability = "✅ Conta disponível para uso"
     else:
@@ -100,7 +103,20 @@ async def notify(monitor, owner, scope, limits):
         selected = enabled(settings)
         with record(gate, owner, scope, tag, now) as state:
             events = claim(state, now, selected)
-        for text in renewal_messages(label, status, events, selected, monitor.balances.get(tag)):
+            note = getattr(status, "reserve_note", "")
+            old = state.get("reserve_alert")
+            phase = "frozen" if status.frozen else "holding" if status.reserved else "free"
+            if note:
+                state["reserve_alert"] = phase
+            else:
+                state.pop("reserve_alert", None)
+        messages = list(renewal_messages(label, status, events, selected, monitor.balances.get(tag)))
+        if note and old != phase and (phase == "frozen" or old == "frozen" or old == "holding" and phase == "free"):
+            if settings.get("alerts", True) and (notice := monitor.app.bot_data.get("capacity_notice")):
+                notice("RESERVED" if status.frozen else "RELEASED")
+            heading = "❄️ Conta reservada" if status.frozen else "🔓 Saldo liberado"
+            messages.append(f"{heading}\n\n👤 {label}\nSemanal · {status.remaining[1]:g}%\n{note}")
+        for text in messages:
             if next_send > time.monotonic():
                 await asyncio.sleep(next_send - time.monotonic())
             if monitor.bind() != (owner, scope) or accounts(gate, owner, scope) != labels:

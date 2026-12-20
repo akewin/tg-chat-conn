@@ -38,7 +38,7 @@ class ProjectIntegration(unittest.IsolatedAsyncioTestCase):
             cmd = [str(CLI),"app-server","--stdio","-c","features.shell_tool=false",
                    "-c","features.apps=false","-c",'web_search="disabled"']
             env = dict(clean_environment(), CODEX_HOME=str(root), CODEX_SQLITE_HOME=str(root))
-            options(cmd, env, channel.port, channel.key)
+            options(cmd, env, channel.port, channel.key, level=3)
             self.assertNotIn(channel.key, repr(cmd))
             proc = await asyncio.create_subprocess_exec(*cmd,env=env,cwd=root,stdin=-1,stdout=-1,
                                                        stderr=asyncio.subprocess.DEVNULL, limit=8000000)
@@ -56,7 +56,9 @@ class ProjectIntegration(unittest.IsolatedAsyncioTestCase):
                 done = await client.wait_for(method="turn/completed")
                 self.assertEqual(done["params"]["turn"]["status"],"completed")
                 handler.assert_awaited_once_with(dict(op="read",path="example.py"))
-                self.assertIn(b"original-projeto",calls[-1])
+                self.assertEqual(calls[-1].count(b"original-projeto"), 1)
+                self.assertEqual(len(calls), 3)
+                self.assertIn(b"edits", json.dumps(json.loads(calls[-1])["tools"]).encode())
                 self.assertIn(b"resultado-do-projeto",calls[-1])
                 self.assertNotIn(channel.key.encode(),b"".join(calls))
             finally:

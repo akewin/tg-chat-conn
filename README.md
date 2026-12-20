@@ -4,8 +4,10 @@
 
 <p align="center">
   <a href="#início-no-windows"><strong>Primeiros passos</strong></a> ·
+  <a href="#limites-de-várias-contas">Limites</a> ·
   <a href="#comandos-do-telegram">Comandos</a> ·
   <a href="#grupos-e-tópicos">Tópicos</a> ·
+  <a href="#arquitetura-do-modo-desktop">Arquitetura</a> ·
   <a href="#executar-pelo-código-fonte">Código-fonte</a> ·
   <a href="CHANGELOG.md">Novidades</a>
 </p>
@@ -78,7 +80,27 @@ No privado, **/contas → Opções de contas** reúne apelidos, prazos, arquivam
 
 ### Limites de várias contas
 
-Em `/limites` veja a capacidade geral, os percentuais **disponíveis** nas janelas de 5 horas e semanal, os horários de renovação e os resets bancados. Expanda **Detalhes e metas** para comparar o ritmo real com a meta até o prazo escolhido.
+No privado, abra **/limites** para comparar as contas. As barras mostram quanto ainda está **disponível** nas janelas de 5 horas e de 7 dias. O painel geral também separa o saldo médio da parcela que você pode usar agora no projeto.
+
+[![Três contas com 60% de saldo semanal e 60 horas até o prazo. Aurora tem risco de sobra, Atlas está na meta e Lume pode esgotar a cota 20 horas antes.](docs/images/limites.svg)](docs/images/limites.svg)
+
+<p align="center"><sub>Simulação com dados fictícios. Selecione a imagem para ampliar.</sub></p>
+
+Com **60% de saldo e 60 horas úteis**, a meta é consumir **1 ponto percentual por hora**. O centro da escala marca esse ritmo. Se o uso continuar igual, veja o que muda em cada conta.
+
+| Conta | Ritmo observado | Como interpretar |
+| --- | --- | --- |
+| 🟡 Aurora | **0,75× · +20h** | Em 60h, sobrariam 15% da cota semanal. Seriam necessárias mais 20h para consumir esse saldo. |
+| 🟢 Atlas | **1× · ideal** | A cota deve acabar junto com o prazo. |
+| 🟠 Lume | **1,5× · −20h** | A cota deve acabar em 40h. Se precisar trabalhar até o prazo, considere usar Aurora primeiro. |
+
+O prazo padrão é a renovação semanal. Em [**/contas**](COMANDOS.md#prazo-de-consumo), escolha uma data para este ciclo ou antecipe a meta toda semana. Isso muda a previsão e a prioridade de uso. A data real da renovação continua a mesma.
+
+- **Para planejar o dia**, expanda **Detalhes e metas**. Compare a meta com o consumo observado e confira as renovações, os resets bancados e a sobra prevista.
+- **Para entender a previsão**, veja [como o ritmo é calculado](LIMITES.md#prazo-e-ritmo-por-conta). O indicador usa leituras das últimas 24h ou o histórico da conta quando a amostra recente é insuficiente. A estimativa considera esperas pela janela de 5h.
+- **Para acompanhar sem abrir o painel**, mantenha os [alertas do Desktop](COMANDOS.md#alertas-do-desktop) ativos. O bot pode avisar no privado sobre saldo baixo e risco de sobra semanal.
+
+### Histórico de consumo
 
 <p align="center">
   <a href="docs/images/consumo.png"><img src="docs/images/consumo.png" width="560" alt="Gráfico de demonstração com 14 dias de tokens por modelo e esforço"></a><br>
@@ -117,6 +139,7 @@ Apenas o proprietário pareado recebe sugestões no privado e nos grupos autoriz
 | `/atualizar` · `/historico` | `/refresh` · `/history` | Reabre o último turno e atualiza a disponibilidade. |
 | `/status` | `/status` | Confere conversa, conta, envio e limites da seleção atual. |
 | `/modelo` | `/model` | Escolhe o modelo e o esforço da conversa. |
+| `/esforco` | `/effort` | Troca o esforço sem mudar o modelo. Exemplo **/esforco alto**. |
 | `/acompanhar` · `/cancelar_aviso` | `/watch` · `/unwatch` | Ativa ou cancela o aviso de conversa livre. O cancelamento não interrompe a execução. |
 | `/liberar` | `/release` | Verifica a trava e orienta a liberação pelo PC. |
 | `/contas` | `/accounts` | Gerencia logins, apelidos, autorizações, prazos e troca de conta. |
@@ -136,11 +159,34 @@ A seleção de modelo, os avisos de disponibilidade, a liberação e os tópicos
 | `/modo` | `/mode` | Alterna entre o executor isolado e a integração ao Desktop após confirmação. |
 | `/vincular` · `/ajuda` | `/link` · `/help` | Solicita o vínculo no privado ou mostra a ajuda do grupo. |
 | `/conta` · `/limites` | `/account` · `/usage` | Escolhe a conta da conversa ou consulta os limites dela. Use `/contas` no privado para administrar todas. |
+| `/esforco` | `/effort` | Muda só o esforço da conversa. Use **/esforco max 1x** apenas para o próximo envio, se disponível. |
 | `/modelo` · `/status` | `/model` · `/status` | Ajusta o modelo ou verifica o envio da conversa vinculada. |
 | `/historico` · `/atualizar` | `/history` · `/refresh` | Consulta o histórico ou atualiza a conversa e a mensagem fixada. |
 | `/acompanhar` · `/cancelar_aviso` · `/liberar` | `/watch` · `/unwatch` · `/release` | Gerencia a disponibilidade da conversa neste tópico. |
 
 Veja o [guia de comandos e permissões](COMANDOS.md) para os detalhes de cada fluxo.
+
+## Arquitetura do modo Desktop
+
+O **bot roda no seu PC**. O aplicativo Windows inicia e supervisiona o processo Python. É esse processo que busca mensagens no Telegram, consulta o Codex e devolve o resultado. Por isso, o PC precisa estar ligado e conectado, mesmo quando você usa apenas o celular.
+
+[![O bot Python liga a Bot API do Telegram ao aplicativo Windows. Ele consulta o Codex App Server para limites e conversas e usa SQLite para as métricas locais.](docs/images/arquitetura.svg)](docs/images/arquitetura.svg)
+
+### Caminho de uma mensagem
+
+1. **Windows → Python.** O [aplicativo WPF em C#](windows/Runtime.cs) executa a [ponte Python](windows/bridge.py) com o runtime incluído no instalador. A ponte recebe a configuração em JSON pela entrada padrão e devolve eventos pela saída padrão. O token fica fora da linha de comando.
+2. **Telegram → bot.** O [serviço Python](run.py) usa `python-telegram-bot` para buscar atualizações da Bot API por HTTPS com *long polling*. A conexão parte do PC, dispensando uma porta pública para receber mensagens. O bot verifica o remetente e, em grupos, o vínculo do projeto e da conversa.
+3. **Bot → Codex.** O serviço usa JSON-RPC para consultar o App Server. O caminho depende da operação e das permissões do perfil.
+4. **Bot → Telegram.** O bot envia o resultado pela Bot API. Durante uma execução, ele pode editar a mensagem de acompanhamento com o progresso e os tokens observados.
+
+| Operação | O que acontece no PC |
+| --- | --- |
+| `/limites` | O [cliente de limites](core/usage_rpc.py) usa `codex app-server --stdio` para consultar `account/rateLimits/read` por perfil, sem trocar o login do Desktop. O envio de mensagens exige autorização separada. |
+| `/conversas` e `/historico` | O [proxy local](core/desktop_rpc.py) usa WebSocket para consultar o servidor do Desktop. A leitura com `thread/read` preserva o ID da conversa. |
+| Enviar uma mensagem | Após validar o projeto, o perfil e a disponibilidade da conversa, o [executor](core/conversation_rpc.py) retoma a sessão original com `thread/resume` e inicia o turno com `turn/start`. Uma conversa ocupada permanece protegida pela [trava por conversa](CONVERSAS.md#liberar-conversa-do-pc). |
+| `/consumo` e previsões | O [histórico de consumo](CONSUMO.md) usa SQLite local. As amostras de saldo alimentam as [metas e projeções](core/usage_goals.py). O banco de métricas guarda estatísticas sem o texto das conversas. |
+
+O [aplicativo](WINDOWS.md) protege o token com a DPAPI do usuário do Windows. Outros programas executados com essa mesma identidade podem acessar o perfil.
 
 ## Segurança e privacidade
 

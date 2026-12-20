@@ -1,5 +1,6 @@
 """Permissões locais por pareamento e pasta. Nunca aceite comandos livres."""
 import asyncio
+import hashlib
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -20,7 +21,7 @@ from core.telegram_settings import preferences, _save
 from core.usage_profiles import confirm_at_pc, scope_for
 from core.usage_rpc import clean_environment
 
-MODES = ("💬 Conversa", "🔎 Análise", "🛠 Desenvolvimento")
+MODES = ("💬 Conversa", "🔎 Análise", "🛠 Desenvolvimento", "📲 Desenvolvimento remoto")
 SOURCE = set(".py .cs .js .jsx .ts .tsx .css .scss .html .md .txt .go .java .rs .kt .swift .vue .dart .rb .php .cpp .c .h .xaml .sql".split())
 SKIP = {"node_modules", "vendor", "bin", "obj", "build", "dist", "data", "__pycache__", "runtime"}
 SENSITIVE = re.compile(r"(?i)secret|credential|password|auth\.json|private.key|token\.txt")
@@ -45,7 +46,14 @@ def folder(root):
     return key, [str(info.st_dev), str(info.st_ino)]
 
 
-def configure(gate, root, level=None):
+def postgres_enabled(gate, root):
+    owner = gate.paired_user_id()
+    saved = preferences(gate, owner, scope_for(gate, owner))
+    key, identity = folder(root)
+    return saved.get("postgres_tests", {}).get(key) == identity and configure(gate, root) in (2, 3)
+
+
+def configure(gate, root, level=None, *, postgres=False):
     owner = gate.paired_user_id()
     scope = scope_for(gate, owner)
     saved = preferences(gate, owner, scope)
@@ -55,13 +63,18 @@ def configure(gate, root, level=None):
         if key not in modes:
             return 0
         entry = modes[key]
-        require(entry[1:] == folder(root)[1] and entry[0] in (1, 2))
+        require(entry[1:] == folder(root)[1] and entry[0] in (1, 2, 3))
         return entry[0]
-    require(type(level) is int and level in range(3))
+    require(type(level) is int and level in range(4))
     if level:
         modes[key] = [level, *folder(root)[1]]
     else:
         modes.pop(key, None)
+    profiles = saved.setdefault("postgres_tests", {})
+    if postgres is True and level in (2, 3):
+        profiles[key] = folder(root)[1]
+    else:
+        profiles.pop(key, None)
     _save(gate, owner, scope, saved)
     return level
 
@@ -123,7 +136,9 @@ def browse(root, op, name, args):
         lines = read(resolve(root, name)).splitlines(keepends=True)
         start = args.get("line", 1)
         require(type(start) is int and start >= 1)
-        return "".join(lines[start-1:start+199])[:12000]
+        count = args.get("count", 200)
+        require(type(count) is int and 1 <= count <= 200)
+        return "".join(lines[start-1:start-1+count])[:12000]
     location = resolve(root, name, directory=True)
     term = args.get("text")
     require(op == "list" or (isinstance(term, str) and 1 <= len(term) <= 150))
@@ -151,12 +166,84 @@ def browse(root, op, name, args):
     return safe("\n".join(rows)[:12000]) or "Nenhum resultado permitido na amostra."
 
 
+class EditError(DesktopError):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(security.EDIT_ERRORS[code])
+
+
+def review_pages(preview):
+    """Dividir a prévia completa sem truncar, respeitando pares UTF-16."""
+    heading, _, body = preview.partition("\n")
+    room = 2800 - len(heading.encode("utf-16-le")) // 2
+    pages = []
+    while body:
+        if len(pages) >= 16:
+            raise EditError("edit_pages")
+        size = 0
+        cut = 0
+        for char in body:
+            size += 2 if ord(char) > 65535 else 1
+            if size > room:
+                break
+            cut += 1
+        if cut < len(body):
+            line = body.rfind("\n", 0, cut)
+            if line > 0:
+                cut = line + 1
+        pages.append(heading + "\n" + body[:cut])
+        body = body[cut:]
+    return pages
+
+
+def grouped_plan(root, name, args):
+    edits = args["edits"]
+    require(set(args) == {"op", "path", "edits"} and args["op"] == "replace"
+            and isinstance(edits, list) and 2 <= len(edits) <= 8 and isinstance(name, str))
+    parts = []
+    size = len(name)
+    for pair in edits:
+        require(isinstance(pair, dict) and set(pair) == {"old", "text"}
+                and all(isinstance(value, str) for value in pair.values()))
+        size += len(pair["old"]) + len(pair["text"])
+        if size > 16000:
+            raise EditError("edit_size")
+        # Every fragment is checked against the same original, never against a prior edit.
+        path, before, changed, preview = plan(root, "replace", name, pair)
+        if parts and before != original:
+            raise EditError("edit_changed")
+        original = before
+        old = pair["old"]
+        if "\r\n" in before:
+            old = old.replace("\r\n", "\n").replace("\n", "\r\n")
+        start = before.index(old)
+        end = start + len(old)
+        parts.append((start, end, changed[start:len(changed)-(len(before)-end)], preview))
+    parts.sort()
+    after = original
+    boundary = len(original)
+    for start, end, replacement, _ in reversed(parts):
+        if end > boundary:
+            raise EditError("edit_overlap")
+        after = after[:start] + replacement + after[end:]
+        boundary = start
+    require(len(after.encode()) <= 512000 and after != original)
+    safe(after)
+    preview = f"{name} · {len(parts)} alterações em uma gravação\n" + "\n\n".join(p[3] for p in parts)
+    review_pages(preview)
+    return path, original, after, preview
+
+
 def plan(root, op, name, args):
+    if "edits" in args:
+        return grouped_plan(root, name, args)
     new = op == "create"
     path = resolve(root, name, new=new)
     require(path.name.lower() not in {"agents.md", "claude.md", "conftest.py"})
     text, old = args["text"], args.get("old", "")
-    require(isinstance(text, str) and isinstance(old, str) and len(text)+len(old)+len(name) <= 2400)
+    require(isinstance(text, str) and isinstance(old, str))
+    if len(text)+len(old)+len(name) > 16000:
+        raise EditError("edit_size")
     require(all(c in "\n\t\r" or not unicodedata.category(c).startswith(("C", "Zl", "Zp")) for c in old+text))
     require(all("\r" not in s.replace("\r\n", "") for s in (old, text)))
     if new:
@@ -166,7 +253,11 @@ def plan(root, op, name, args):
         before = read(path)
         if "\r\n" in before:
             old, text = [x.replace("\r\n", "\n").replace("\n", "\r\n") for x in (old, text)]
-        require(old.strip() and before.count(old) == 1 and old != text)
+        if not old.strip() or old == text:
+            raise EditError("edit_same")
+        matches = before.count(old)
+        if matches != 1:
+            raise EditError("edit_many" if matches else "edit_missing")
         after = before.replace(old, text, 1)
     safe(after)
     require(len(after.encode()) <= 512000)
@@ -175,7 +266,7 @@ def plan(root, op, name, args):
     for prefix, fragment in (("−", old), ("+", text)):
         if fragment:
             preview += "\n" + "\n".join(prefix + " " + line for line in fragment.replace("\r\n", "\n").split("\n"))
-    require(len(preview.encode("utf-16-le")) < 6000)
+    review_pages(preview)
     return path, before, after, preview
 
 
@@ -198,13 +289,75 @@ def publish(root, name, path, before, after):
             require(not os.path.lexists(path))
             temp.rename(path)  # Windows recusa um destino existente
         else:
-            require(read(path) == before)
+            if read(path) != before:
+                raise EditError("edit_changed")
             import ctypes
             replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
             replace.argtypes = [ctypes.c_wchar_p]*3 + [ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
             require(replace(str(path), str(temp), None, 0, None, None))
     finally:
         temp.unlink(missing_ok=True)
+
+
+class ProjectWatch:
+    """Observe subtree writes during consent, including newly added build inputs."""
+    def __init__(self, root):
+        import ctypes
+        from ctypes import wintypes as w
+        dll = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = dll.FindFirstChangeNotificationW
+        create.argtypes = [w.LPCWSTR, w.BOOL, w.DWORD]
+        create.restype = w.HANDLE
+        self.wait = dll.WaitForSingleObject
+        self.wait.argtypes = [w.HANDLE, w.DWORD]
+        self.wait.restype = w.DWORD
+        self.close = dll.FindCloseChangeNotification
+        self.close.argtypes = [w.HANDLE]
+        self.close.restype = w.BOOL
+        # File/dir names, attributes, size, last write, creation and ACL; exclude reads.
+        self.handle = create(str(root), True, 0x15F)
+        if self.handle in (None, w.HANDLE(-1).value):
+            raise EditError("remote_watch")
+
+        self.details = []
+        for mask, reason in ((3, "remote_names"), (0x104, "remote_acl")):
+            handle = create(str(root), True, mask)
+            if handle not in (None, w.HANDLE(-1).value):
+                self.details.append((handle, reason))
+
+    def dispose(self):
+        for handle, _ in self.details:
+            self.close(handle)
+        self.close(self.handle)
+
+    def verify(self):
+        if self.wait(self.handle, 0) != 258:
+            for handle, reason in self.details:
+                if self.wait(handle, 0) == 0:
+                    raise EditError(reason)
+            raise EditError("remote_changed")
+
+
+def postgres_bin():
+    base = Path(os.environ["ProgramFiles"]) / "PostgreSQL"
+    for version in ("18", "17", "16"):
+        directory = base / version / "bin"
+        if all((directory / name).is_file() and (directory / name).resolve() == directory / name
+               for name in ("initdb.exe", "postgres.exe", "pg_ctl.exe")):
+            return directory
+    raise EditError("remote_profile")
+
+
+def command_snapshot(cmd, postgres=None):
+    digest = hashlib.sha256()
+    for path in [cmd[0]] + ([cmd[1]] if cmd[1].endswith("npm-cli.js") else []):
+        with open(path, "rb") as stream:
+            digest.update(hashlib.file_digest(stream, "sha256").digest())
+    if postgres:
+        for name in ("initdb.exe", "postgres.exe", "pg_ctl.exe"):
+            with (postgres / name).open("rb") as stream:
+                digest.update(hashlib.file_digest(stream, "sha256").digest())
+    return digest.digest()
 
 
 class Execution:
@@ -248,7 +401,12 @@ class Execution:
     async def __call__(self, args):
         try:
             return await self.perform(args)
-        except (Exception, asyncio.CancelledError):
+        except (Exception, asyncio.CancelledError) as exc:
+            if isinstance(exc, EditError):
+                security.policy.record(exc.code)
+                meter = getattr(self.rpc, "meter", None)
+                if meter and meter.client == self.client_id:
+                    meter.edit_issue = str(exc)
             security.policy.record("tool_denied")
             raise
 
@@ -262,31 +420,82 @@ class Execution:
             await self.guard()
             security.policy.audit.history("tool_read")
             return result
-        require(self.level == 2)
+        require(self.level in (2, 3))
         if op in ("replace", "create"):
             path, before, after, preview = plan(self.root, op, name, args)
-            with self._waiting("Aguardando aprovação no privado"):
-                require(self.review and await self.review(self, preview))
-            await self.guard()
-            security.policy.audit.history("tool_approved")
-            publish(self.root, name, path, before, after)
-            first = self.files.get(path, (before,))[0]
-            self.files[path] = first, after
-            security.policy.record("tool_write")
-            return "Alteração gravada."
+            require(self.review)
+            self.review_message = self.review_valid = None
+            result = "⚠️ Gravação não confirmada. Confira o arquivo antes de repetir."
+            try:
+                where = getattr(self.review, "__dict__", {}).get("location")
+                with self._waiting("Aguardando aprovação " + (where(self) if where else "no privado")):
+                    if not await self.review(self, preview):
+                        raise EditError("review_no")
+                await self.guard()
+                if self.review_valid and not self.review_valid():
+                    raise EditError("review_expired")
+                security.policy.audit.history("tool_approved")
+                publish(self.root, name, path, before, after)
+                first = self.files.get(path, (before,))[0]
+                self.files[path] = first, after
+                security.policy.record("tool_write")
+                result = "✅ Alteração gravada no PC."
+                return "Alteração gravada."
+            except EditError as exc:
+                result = "🔒 " + str(exc)
+                raise
+            finally:
+                if self.review_message:
+                    try:
+                        await asyncio.wait_for(self.review_message.edit_text(result, reply_markup=None), 3)
+                    except Exception:
+                        pass
+                    self.review_message = None
         require(op in ("check", "commit"))
         return await self.check(op, args["text"])
 
     async def check(self, op, text):
-        started = time.monotonic()
+        self.watch = None
+        self.command_review = self.level == 3 and security.policy.level in (0, 1)
+        self.review_message = self.review_valid = None
+        outcome = "⚠️ Execução sem confirmação. Confira o estado do projeto."
+        try:
+            outcome = await self._command(op, text)
+            return outcome
+        except EditError as exc:
+            outcome = "🔒 " + str(exc)
+            raise
+        finally:
+            if self.watch:
+                self.watch.dispose()
+                self.watch = None
+            self.command_review = False
+            if self.review_message and self.progress_valid():
+                try:
+                    await asyncio.wait_for(self.review_message.edit_text(outcome, reply_markup=None), 3)
+                except Exception:
+                    pass
+                self.review_message = None
+
+    async def _command(self, op, text):
         require(isinstance(text, str))
+        postgres = None
         if op == "commit":
             require(self.files and len(self.files) <= 10 and 3 <= len(text) <= 180 and text.isprintable())
             require(all(before is not None for before, after in self.files.values()))
             paths = [p.relative_to(self.root).as_posix() for p in self.files]
             cmd = ["git.exe", "--literal-pathspecs", "commit", "--only", "-m", safe(text), "--", *paths]
         else:
-            cmd = list(CHECKS[text])
+            if text == "dotnet-postgres":
+                if not postgres_enabled(self.service.gate, self.root):
+                    raise EditError("remote_profile")
+                postgres = postgres_bin()
+            cmd = list(CHECKS["dotnet-test" if postgres else text])
+            if text.startswith("dotnet-") and (self.root / "backend").is_dir() and not any(
+                    list(self.root.glob(ext)) for ext in ("*.sln", "*.slnx", "*.csproj")):
+                backend = resolve(self.root, "backend", directory=True)
+                if any(backend.glob("*.sln*")):
+                    cmd.insert(2, "backend")
         env = clean_environment()
         exe = shutil.which(cmd[0], path=env["PATH"])
         require(exe and Path(exe).is_absolute() and self.root not in Path(exe).resolve().parents)
@@ -296,12 +505,30 @@ class Execution:
         prompt = (f"Projeto · {self.root}\nConta · {self.route.title}\nConversa · {self.view.thread_id[:8]}\n\n{subprocess.list2cmdline(cmd)}\n\n"
                   "Executa fora do isolamento com seus direitos no Windows. Scripts e hooks podem acessar a rede "
                   "e outros arquivos. Confira o código antes de autorizar. Executar uma vez?")
+        context = f"\nPostgreSQL descartável em loopback · {postgres}" if postgres else ""
+        prompt += context
         require(len(prompt) < 1450)
-        if self.review:
-            await self.review.local(self, op)
-        await self.guard()
-        with self._waiting("Aguardando aprovação no PC"):
-            require(await asyncio.to_thread(confirm_at_pc, prompt, "Telecode AI · Aprovação local"))
+        if self.command_review:
+            require(self.review)
+            protection = security.policy.level
+            self.watch = ProjectWatch(self.root)
+            snapshot = await asyncio.to_thread(command_snapshot, cmd, postgres)
+            await self.guard()
+            require(security.policy.level == protection)
+            preview = safe(subprocess.list2cmdline(cmd) + context + "\n\n⚠️ Scripts e hooks podem acessar arquivos "
+                           "e rede fora do projeto, mesmo com a tela bloqueada.")
+            where = getattr(self.review, "__dict__", {}).get("location")
+            with self._waiting("Aguardando aprovação " + (where(self) if where else "no Telegram")):
+                if not await self.review(self, preview):
+                    raise EditError("remote_no")
+            await self.guard()
+            require(self.review_valid and self.review_valid() and security.policy.level == protection)
+        else:
+            if self.review:
+                await self.review.local(self, op)
+            await self.guard()
+            with self._waiting("Aguardando aprovação no PC"):
+                require(await asyncio.to_thread(confirm_at_pc, prompt, "Telecode AI · Aprovação local"))
         await self.guard()
         if op == "commit":
             for p, (before, after) in self.files.items():
@@ -322,18 +549,21 @@ class Execution:
             await self.guard()
             for p, (_, after) in self.files.items():
                 require(read(resolve(self.root, p.relative_to(self.root).as_posix())) == after)
-        require(self.deadline - time.monotonic() > 65 and time.monotonic() - started < 100)
-        security.policy.audit.history("tool_local")
-        proc = await asyncio.create_subprocess_exec(*cmd, cwd=self.root, env=env,
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW)
-        try:
-            result = await asyncio.wait_for(proc.wait(), 60)
-        finally:
-            if proc.returncode is None:
-                proc.kill()
-                await proc.wait()
-        security.policy.record("tool_failed" if result else "tool_done")
+        if self.command_review:
+            if snapshot != await asyncio.to_thread(command_snapshot, cmd, postgres):
+                raise EditError("remote_binary")
+            await self.guard()
+            require(security.policy.level == protection and self.review_valid())
+            for p, (_, after) in self.files.items():
+                require(read(resolve(self.root, p.relative_to(self.root).as_posix())) == after)
+            self.watch.verify()
+        if postgres and not postgres_enabled(self.service.gate, self.root):
+            raise EditError("remote_profile")
+        if self.deadline - time.monotonic() < 15:
+            raise EditError("remote_budget")
+        security.policy.audit.history("remote_" + op if self.command_review else "tool_local")
+        from core.project_process import execute
+        result, report = await execute(self, cmd, env, text if op == "check" else "commit", postgres)
         if op == "commit" and not result:
             self.files.clear()
-        return f"Processo concluído com código {result}. Saída mantida fora do Telegram."
+        return report

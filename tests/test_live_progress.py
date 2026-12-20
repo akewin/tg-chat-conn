@@ -44,7 +44,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         rpc = ConversationRPC(None)
         rpc.bound = "chat"
         rpc.meter = self.meter
-        rpc.ready = rpc.request_summary = True
+        rpc.ready = True
         rpc._request = AsyncMock(return_value={"turn": {"id": "ok"}})
         await rpc.start_turn("chat", "c3c25d1c-a9a0-48f9-b851-a2e3ea107517", "pedido")
 
@@ -66,7 +66,8 @@ class Live(unittest.IsolatedAsyncioTestCase):
             event("thread/tokenUsage/updated", dict(tokenUsage=usage(100, 30))),
             dict(method="turn/completed", params=dict(threadId="chat", turn=dict(id="ok", status="completed")))])
         self.assertEqual(await rpc.completed("ok"), "completed")
-        self.assertEqual(rpc._request.call_args.args[1]["summary"], "auto")
+        self.assertNotIn("summary", rpc._request.call_args.args[1])
+        self.assertEqual(len(self.meter.tools), 1)
         self.assertEqual(self.live.summary, "Verificando as opções.")
         text, _ = frame(self.meter, True)
         self.assertIn("Lendo arquivo", text)
@@ -96,7 +97,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
                 rpc = ConversationRPC(None)
                 rpc.bound = self.meter.tid = thread["id"]
                 rpc.meter = self.meter
-                rpc.ready = rpc.request_summary = True
+                rpc.ready = True
                 rpc._request, rpc._receive = app.call, app.wait_for
                 turn = await rpc.start_turn(rpc.bound, str(uuid4()), "teste")
                 self.assertEqual(await rpc.completed(turn), "completed")

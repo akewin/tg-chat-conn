@@ -8,6 +8,7 @@ import re
 import sqlite3
 import time
 
+from core import reset_plan
 from core.desktop_rpc import DesktopError
 from core.limit_display import WEEKLY_USE_HOURS, availability, codex_bucket, _window
 
@@ -41,7 +42,7 @@ def describe(plan):
 
 
 @contextmanager
-def record(gate, owner, scope, tag, now, root=None):
+def record(gate, owner, scope, tag, now, root=None, *, with_reset=False, reserve=False):
     from core.usage_profiles import catalog_path, verify_scope
     verify_scope(gate, owner, scope)
     path = catalog_path(scope, root).with_suffix(".pace.sqlite")
@@ -49,8 +50,8 @@ def record(gate, owner, scope, tag, now, root=None):
     if path.resolve() != path or (path.exists() and path.stat().st_nlink != 1):
         raise DesktopError("Pasta de previsões indisponível.")
 
-    def proof(payload):
-        return gate.usage_catalog_proof(owner, "pace:v1:" + scope, [tag, payload])
+    def proof(payload, key=tag):
+        return gate.usage_catalog_proof(owner, "pace:v1:" + scope, [key, payload])
 
     with closing(sqlite3.connect(path, timeout=1)) as db, db:
         db.execute("PRAGMA trusted_schema=OFF")
@@ -61,12 +62,14 @@ def record(gate, owner, scope, tag, now, root=None):
             raise DesktopError("A assinatura da previsão não confere.")
         state = json.loads(row[0]) if row else {}
         if state.get("end") and state["end"] <= now:
-            _finish_cycle(state)
+            _finish_cycle(state, now)
             for key in ("end", "points"):
                 state.pop(key, None)
         cutoff = now - 14 * 86400
         if "history" in state:
             state["history"] = [p for p in state["history"] if p[0] >= cutoff]
+        if "short_resets" in state:
+            state["short_resets"] = {k: v for k, v in state["short_resets"].items() if int(k) >= cutoff}
         if "goals" in state:
             state["goals"] = [p for p in state["goals"] if p[0] >= cutoff]
         if "turns" in state:
@@ -75,7 +78,28 @@ def record(gate, owner, scope, tag, now, root=None):
         prune(state, now)
         if "cycle_log" in state:
             state["cycle_log"] = [e for e in state["cycle_log"] if e["at"] >= now - 90 * 86400]
-        yield state
+        if with_reset:
+            shared = db.execute("SELECT payload, mac FROM pace WHERE tag=?", (reset_plan.KEY,)).fetchone()
+            if shared and not hmac.compare_digest(shared[1], proof(shared[0], reset_plan.KEY)):
+                raise DesktopError("A assinatura da previsão geral não confere.")
+            event = json.loads(shared[0]) if shared else None
+            if reserve:
+                from core.weekly_reserve import KEY
+                def signed(key, value, mac):
+                    if not hmac.compare_digest(mac, proof(value, key)):
+                        raise DesktopError("Assinatura da reserva inválida.")
+                    return json.loads(value)
+
+                def peers():
+                    for row in db.execute("SELECT tag,payload,mac FROM pace WHERE tag<>? AND length(tag)=64 AND tag NOT GLOB '*[^0-9a-f]*'", (tag,)):
+                        yield row[0], signed(*row)
+
+                config = db.execute("SELECT tag,payload,mac FROM pace WHERE tag=?", (KEY,)).fetchone()
+                yield state, event, signed(*config) if config else {}, peers
+            else:
+                yield state, event
+        else:
+            yield state
         verify_scope(gate, owner, scope)
         payload = json.dumps(state, separators=(",", ":"), allow_nan=False)
         if not state:
@@ -85,8 +109,10 @@ def record(gate, owner, scope, tag, now, root=None):
             db.execute("INSERT OR REPLACE INTO pace VALUES (?,?,?)", (tag, payload, proof(payload)))
 
 
-def _finish_cycle(state):
-    if (state.get("plan") or [None])[0] == "fixed":
+def _finish_cycle(state, now):
+    # A data pertence à conta e pode ultrapassar a janela observada.
+    plan = state.get("plan")
+    if plan and plan[0] == "fixed" and plan[1] <= now:
         state.pop("plan")
     state.pop("notified", None)
     state.pop("notified_overdue", None)
@@ -103,6 +129,8 @@ def _recoverable_target(state, now):
         if abs(reset - end) > 300 or not balance:
             break
         target = samples.get(stamp)
+        if stamp == state.get("forecast_sample"):
+            return None
         if target and target < reset:
             return target if stamp < target <= now and target % 60 == 0 else None
     return None
@@ -178,12 +206,12 @@ def estimate(state, week, end, now, short=None):
     state["history"] = history
     if state.get("end") and abs(end - state["end"]) > 300:
         points = []
-        _finish_cycle(state)
+        _finish_cycle(state, now)
     plan = state.get("plan")
     if plan and plan[0] == "fixed":
         # Sem leitura na configuração, a primeira janela pode já pertencer a outra semana.
         prior_cycle = not state.get("end") and plan[1] <= end - 7 * 86400
-        if week == 0 or prior_cycle:
+        if plan[1] <= now and (week == 0 or prior_cycle):
             state.pop("plan")
             state.pop("notified_overdue", None)
     if points and week > points[-1][1]:
@@ -212,7 +240,7 @@ def effective_target(plan, end):
     return min(end, plan[1]) if plan[0] == "fixed" else end - plan[1] * 3600
 
 
-def observed(gate, owner, scope, tag, data, now, *, root=None):
+def observed(gate, owner, scope, tag, data, now, *, root=None, strict=False):
     bucket = codex_bucket(data)
     for key in ("primary", "secondary"):
         item = bucket.get(key)
@@ -220,12 +248,14 @@ def observed(gate, owner, scope, tag, data, now, *, root=None):
             week, end = _window(item, now)
             if week is not None and end and end > now:
                 try:
-                    with record(gate, owner, scope, tag, now, root) as state:
+                    with record(gate, owner, scope, tag, now, root, with_reset=True, reserve=True) as (state, shared, cfg, peers):
                         other = bucket.get("secondary" if key == "primary" else "primary")
                         short = (_window(other, now)[0] if isinstance(other, dict)
                                  and other.get("windowDurationMins") == 300 else None)
                         from core.reset_history import observe
+                        previous = state.get("sample")
                         event = observe(state, availability(data, now), now)
+                        reset_plan.settle(state, shared, event, previous, now)
                         if event:
                             # Guardar os dois lados mesmo dentro do intervalo de amostragem.
                             history = state.setdefault("history", [])
@@ -235,19 +265,50 @@ def observed(gate, owner, scope, tag, data, now, *, root=None):
                             if not history or history[-1][0] < int(now):
                                 history.append([int(now), week, end, short])
                         hours, measured = estimate(state, week, end, now, short)
-                        target = effective_target(state.get("plan"), end)
-                        from core.usage_goals import recent
+                        individual = effective_target(state.get("plan"), end)
+                        target = reset_plan.target(state, shared, individual, now)
+                        from core.usage_goals import recent, window_share
                         history = state["history"]
+                        resets = state.setdefault("short_resets", {})
+                        if short is not None and history and history[-1][0] == int(now):
+                            resets[str(int(now))] = _window(other, now)[1]
                         status = availability(data, now, target=target, hours_full=hours, measured=measured,
-                                              actual=recent(history, now))
+                                              actual=recent(history, now), share=window_share(history, resets))
+                        if (week == 0 and shared and now < shared["until"] < end
+                                and state.get("reset_done") != shared["id"]):
+                            from dataclasses import replace
+                            from core.limit_display import global_countdown, _countdown
+                            status = replace(status, forecast_until=shared["until"])
+                            line = "\n" + global_countdown(status, now)
+                            wait = f"{status.remaining[2]} · 🌐? {_countdown(shared['until'], now)}"
+                            status = replace(status, remaining=(short, week, wait),
+                                             compact=status.compact + line, relative=status.relative + line,
+                                             text=status.text + "\n" + global_countdown(status, now, dates=True))
+                        elif week and target != individual:
+                            from dataclasses import replace
+                            note = datetime.fromtimestamp(shared["until"]).strftime("%d/%m %H:%M")
+                            status = replace(status, forecast_until=shared["until"],
+                                             text=status.text + f"\n🌐 Reset previsto · {note} · sem confirmação")
                         if status.goal and history and history[-1][0] == int(now):
                             samples = state.setdefault("goals", [])
                             if not samples or samples[-1][0] != int(now):
                                 samples.append([int(now), int(status.goal.start), target])
-                        return status
+                                if target != individual:
+                                    state["forecast_sample"] = int(now)
+                        from core.weekly_reserve import apply
+                        result = apply(status, cfg, tag, now, peers, state)
+                        if result.reserved or state.get("held_history"):
+                            samples = state.setdefault("held_history", {})
+                            # Mesmos instantes da série diária, sem projetar reservas em lacunas.
+                            if history and history[-1][0] == int(now) and history[-1][1] == week:
+                                samples[str(int(now))] = result.reserved
+                            state["held_history"] = {t: v for t, v in samples.items() if int(t) >= now - 14*86400}
+                        return result
                 except (sqlite3.Error, OSError, ValueError, TypeError, DesktopError):
                     from core.usage_profiles import verify_scope
                     verify_scope(gate, owner, scope)
+                    if strict:
+                        raise DesktopError("Não foi possível conferir a reserva semanal.") from None
                     logging.getLogger(__name__).warning("Previsão local indisponível. Usando renovação real.")
     return availability(data, now)
 
@@ -257,12 +318,12 @@ def risk_notice(gate, owner, scope, tag, status, *, sent=False):
     now = time.time()
     if not status or not status.risk or not status.target:
         return False
-    with record(gate, owner, scope, tag, now) as state:
+    with record(gate, owner, scope, tag, now, with_reset=True) as (state, shared):
         end = state.get("end")
         if not end or end <= now:
             return False
         plan = state.get("plan")
-        target = effective_target(plan, end)
+        target = reset_plan.target(state, shared, effective_target(plan, end), now)
         marker = "notified_overdue" if status.overdue else "notified"
         if (target != status.target or status.overdue != (target <= now)
                 or abs(state.get(marker, 0) - target) < 60):

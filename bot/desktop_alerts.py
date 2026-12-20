@@ -11,10 +11,11 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import TelegramError
 
 from core.command_names import command_ref, instructions
-from bot.desktop_ui import ACCOUNTS, HOME, body_pages, quick_keys, send_panel
+from bot.desktop_ui import ACCOUNTS, HOME, body_pages, quick_keys, send_panel, styled
+from bot.telegram_rich import content, edit_rich_at
 from core import security
 from core.consumption import risk_notice
-from core.limit_display import renewal
+from core.limit_display import exhausted_countdown, renewal
 from core.account_desktop import AccountDesktop
 from core.alert_signals import read_signals, turn_key
 from core.conversation_routes import project_key
@@ -39,6 +40,7 @@ EVENTS = {
     "completed": "✅ Execução concluída",
     "failed": "❌ Falha na execução",
     "interrupted": "⏹ Execução interrompida",
+    "resolved": "✅ Solicitação encerrada",
     "approval": "🔐 Aprovação solicitada no PC",
     "question": "❓ Pedido de resposta no PC",
 }
@@ -49,6 +51,7 @@ NEXT_STEP = {
     "budget": "Confira o orçamento de tokens do objetivo no PC.",
     "usage": "Consulte os saldos e as renovações em /limites.",
     "context": "Confira o histórico no PC antes de continuar.",
+    "resolved": "O Codex não aguarda mais sua decisão para este pedido.",
     "approval": "Revise a ação no Codex Desktop antes de aprovar.",
     "question": "Abra o Codex Desktop para responder à pergunta.",
     "attention": "Confira a solicitação no Codex Desktop.",
@@ -57,7 +60,11 @@ BALANCE = {
     "recovered": "🟢 Cota disponível novamente",
     "weekly": "🔴 Limite semanal esgotado",
     "short": "🟠 Limite de 5h esgotado",
-    "error": "⚠️ Falha ao consultar limites. Confira a sessão em /contas.",
+    "error": "⚠️ Falha na leitura dos limites\n\nDados incompletos ou indisponíveis. Vou tentar novamente.",
+    "communication": "📡 Falha temporária de comunicação\n\nVou consultar os limites novamente. Não é preciso refazer o login agora.",
+    "expired": "🔑 Sessão expirada ou desconectada\n\nReconecte este espaço no PC e confira /contas.",
+    "identity": "🔐 Falha de autenticação ou acesso\n\nConfira a conta e o espaço em /contas. O acesso não foi confirmado.",
+    "restored": "✅ Consulta de limites restabelecida",
 }
 
 
@@ -73,6 +80,47 @@ def permitted(service, owner, scope, tag):
 def link(service, owner, scope, tid, tag):
     proof = service.gate.usage_catalog_proof(owner, "alert:v1:" + scope, [project_key(service.project), tid, tag])
     return f"alert:{tid}:{proof[:20]}"
+
+
+def weekly_warning(status, now):
+    """Resumo do alerta, independente do painel completo de limites."""
+    from core.usage_goals import fmt
+
+    blocks = [f"📆 Saldo semanal · {fmt(status.remaining[1])}%\nPrazo · {renewal(status.target, now)}"]
+    forecast = getattr(status, "forecast_until", None)
+    if forecast:
+        when = "" if forecast == status.target else datetime.fromtimestamp(forecast).strftime(" · %d/%m %H:%M")
+        blocks[0] += f"\n🌐 Reset previsto{when} · sem confirmação"
+
+    goal = getattr(status, "goal", None)
+    delay, _, source = status.risk.partition(" · ritmo ")
+    if not goal:
+        return "\n\n".join(blocks + [status.risk])
+    blocks.append(f"{delay}\nSobra estimada · {fmt(goal.left)} pp")
+    if goal.rate is None:
+        blocks.append("🟠 A janela de 5h só renova após o prazo.")
+        return "\n\n".join(blocks)
+
+    pace = ["🎯 Ritmo após renovar as 5h" if goal.start > now else "🎯 Ritmo de consumo",
+            f"Meta · {fmt(goal.rate)} pp/h"]
+    if goal.actual:
+        speed, hours = goal.actual
+        pace.append(f"Real · {fmt(speed)} pp/h")
+    else:
+        pace.append("Real · aguardando 2h de leituras úteis")
+    blocks.append("\n".join(pace))
+    details = ["📊 Metas e cálculo"]
+    for h in (1, 5, 24, 48):
+        until = now + h * 3600
+        if goal.start < until < goal.target:
+            details.append(f"Em {h}h · {fmt(goal.amount(until))} pp")
+    details.append(f"Até o prazo · {fmt(goal.balance)} pp")
+    if source:
+        details.append(f"Previsão · ritmo {source}")
+    if goal.actual:
+        details.append(f"Amostra · {fmt(hours)}h nas últimas 24h")
+    details.append("pp = pontos percentuais da cota semanal")
+    return "\n\n".join(blocks + ["\n".join(details)])
 
 
 def conversation_alert(item, event, project, preview=""):
@@ -159,10 +207,15 @@ class Alerts:
         self.due = {}
         self.turns = {}
         self.waiting = {}
+        self.approval_since = {}
+        self.approval_messages = {}
         self.accounts = {}
         self.risks = {}
+        self.depleted = {}
         self.capacity_samples = {}
         self.errors = {}
+        self.health = {}
+        self.notified = {}
         self.pending = deque(maxlen=100)
         self.next_live = 0
         self.next_delivery = 0
@@ -187,7 +240,48 @@ class Alerts:
         self.recent[key] = now
         self.pending.append((tag, event, item))
 
+    async def check_approvals(self, owner, scope, rows, live, allowed):
+        # Ausência no proxy não prova que uma janela externa foi liberada.
+        now = time.monotonic()
+        confirmed = {}
+        for tid, (tag, state) in live.items():
+            item = rows.get(tid)
+            if (state == "approval" and tag in allowed and item and item.status == "inProgress"
+                    and item.tag in (None, tag) and self._current(owner, scope, tag, item)):
+                key = (tid, item.turn, tag)
+                confirmed[key] = self.approval_since.get(key, now)
+        self.approval_since = confirmed
+        for key, (mid, original) in list(self.approval_messages.items()):
+            tid, turn, tag = key
+            item = rows.get(tid)
+            if tag not in allowed or (item and item.tag not in (None, tag)):
+                del self.approval_messages[key]
+                continue
+            if not item or not self._current(owner, scope, tag, item):
+                continue
+            if (item.turn == turn and item.status not in ("completed", "failed", "interrupted")
+                    and live.get(tid) not in ((tag, "active"), (tag, "question"))):
+                continue
+            text = conversation_alert(original, "resolved", self.service.project)
+            try:
+                if not await edit_rich_at(self.app.bot, owner, mid, content(text)):
+                    await self.app.bot.edit_message_text(chat_id=owner, message_id=mid, text=text, **styled(text))
+            except TelegramError as exc:
+                logger.warning("Atualização de aprovação indisponível (%s)", type(exc).__name__)
+                continue
+            del self.approval_messages[key]
+        for key, since in confirmed.items():
+            if now - since < 5 or key in self.approval_messages:
+                continue
+            tid, turn, tag = key
+            item = rows[tid]
+            if self._current(owner, scope, tag, item):
+                self.pending.appendleft((tag, "approval", item))
+        if confirmed:
+            self.next_live = time.monotonic() + 5
+
     async def conversations(self, owner, scope):
+        self.pending = deque((p for p in self.pending if p[1] != "approval"), maxlen=100)
         service = self.service
         if not service.project:
             return
@@ -231,6 +325,7 @@ class Alerts:
         except Exception as exc:
             logger.debug("Sinais do Codex indisponíveis (%s)", type(exc).__name__)
             signals = {}
+        probe = False
         requests = {}
         for tid, item in rows.items():
             if item.status != "inProgress":
@@ -239,31 +334,35 @@ class Alerts:
             signal = signals.get(key)
             if not signal or signal[1] < int(self.since) or self.seen_signals.get(key) == signal:
                 continue
+            if signal[0] == "approval":
+                probe = True
+                self.seen_signals[key] = signal
+                continue
             if item.tag in allowed:
                 requests[tid] = (item.tag, signal[0])
             elif not item.tag:
                 legacy.setdefault(tid, (item, signal[0]))
-        if not requests and not legacy and time.monotonic() < self.next_live:
+        if not probe and not requests and not legacy and time.monotonic() < self.next_live:
             return
         self.next_live = time.monotonic() + 30
         try:
             live = await live_status(service, owner, {tid for tid, item in rows.items()
                                      if not item.tag or item.tag in allowed}, legacy)
         except (OSError, DesktopError, ValueError, KeyError):
-            live = {tid: (tag, event) for tid, (tag, turn, event) in self.waiting.items()
-                    if tid in rows and rows[tid].turn == turn and rows[tid].status == "inProgress"}
+            live = {}
         for tid, (item, event) in legacy.items():
             if tid in live and live[tid][1] == "visible":
-                if event in ("question", "approval"):
+                if event == "question":
                     requests[tid] = (live[tid][0], event)
                 else:
                     self.enqueue(live[tid][0], event, item)
+        await self.check_approvals(owner, scope, rows, live, allowed)
         live.update(requests)
         waiting = {}
         for tid, (tag, event) in live.items():
             item = rows.get(tid)
             if (not item or item.status != "inProgress" or tag not in allowed or item.tag not in (None, tag)
-                    or event not in ("question", "approval")):
+                    or event != "question"):
                 continue
             waiting[tid] = (tag, item.turn, event)
             if tid in requests:
@@ -291,7 +390,8 @@ class Alerts:
                 pass
         visible = {row.tag for row in rows if row.tag in due and (row.profile_id or row.tag == active)}
         limits = {}
-        await account_emails(gate, owner, scope, rows, visible, limits=limits,
+        failures = {}
+        await account_emails(gate, owner, scope, rows, visible, limits=limits, failures=failures,
                              active=active, desktop=service.connector)
         if self.bind() != (owner, scope):
             return
@@ -311,6 +411,9 @@ class Alerts:
             if self.bind() != (owner, scope):
                 return
         self.blocked.intersection_update(self.due)
+        for mapping in (self.errors, self.health, self.notified, self.accounts):
+            for removed in mapping.keys() - self.due.keys():
+                del mapping[removed]
         for tag in due:
             self.due[tag] = time.monotonic() + 300
         for row in rows:
@@ -318,6 +421,10 @@ class Alerts:
             if tag not in visible:
                 continue
             status = limits.get(tag)
+            if status and 0 in status.remaining[:2]:
+                self.depleted[tag] = status
+            else:
+                self.depleted.pop(tag, None)
             if status and status.risk and (status.eligible or status.remaining[0] == 0):
                 if ((tag not in self.blocked or status.remaining[0] == 0 or status.overdue)
                         and not any(p[0] == tag and p[1] == "risk" for p in self.pending)
@@ -331,10 +438,20 @@ class Alerts:
             if None not in (short, week):
                 self.balances[tag] = (short, week)
                 self.measured[tag] = time.monotonic()
-            value = ("weekly" if week == 0 else "short" if short == 0 else
-                     "error" if None in (short, week) else "ok")
+            value = ("error" if None in (short, week) else
+                     "weekly" if week == 0 else "short" if short == 0 else "ok")
             self.errors[tag] = self.errors.get(tag, 0) + 1 if value == "error" else 0
-            if self.errors[tag] == 1:
+            if self.errors[tag]:
+                self.health[tag] = failures.get(tag, "error")
+                if self.errors[tag] == 1:
+                    continue
+            else:
+                self.health[tag] = "restored"
+            event = self.health[tag]
+            if (event != self.notified.get(tag, "restored")
+                    and (tag, event, None) not in self.pending):
+                self.pending.append((tag, event, None))
+            if self.errors[tag]:
                 continue
             previous = self.accounts.get(tag)
             if value in ("short", "weekly"):
@@ -348,7 +465,7 @@ class Alerts:
                 value = "recovered"
             unchanged = old and ((value == "short" and old[0] == 0) or (value == "weekly" and old[1] == 0))
             if (not unchanged and not (value == "recovered" and tag in delivered)
-                    and value in BALANCE and value != previous and (previous is not None or value == "error")):
+                    and value in BALANCE and value != previous and previous is not None):
                 self.pending.append((tag, value, None))
             self.accounts[tag] = value
         self.next_quota = max(30, min(self.due.values(), default=time.monotonic() + 300) - time.monotonic())
@@ -453,7 +570,12 @@ class Alerts:
                     return
                 rows = list_accounts(service.gate, owner, scope)
                 match = next(((i, r) for i, r in enumerate(rows, 1) if r.tag == tag), None)
-                if not match or (event != "risk" and self.accounts.get(tag) != event):
+                health_event = event in ("restored", "identity", "expired", "communication", "error")
+                if not match or (health_event and (self.health.get(tag) != event
+                        or self.notified.get(tag, "restored") == event
+                        or event != "restored" and self.errors.get(tag, 0) < 2)):
+                    continue
+                if not health_event and event != "risk" and self.accounts.get(tag) != event:
                     continue
                 number, row = match
                 label = names(service.gate, owner).get(tag, f"Conta {number}")
@@ -466,23 +588,41 @@ class Alerts:
                 else:
                     heading = instructions(BALANCE[event])
                 text = f"{heading}\n\n👤 {label} · {workspace_label(row.kind)}"
+                if event == "restored":
+                    short, week = self.balances[tag]
+                    text += f"\n\n⏳ 5h · {short:g}%\n📆 Semanal · {week:g}%"
+                    if not week:
+                        text += "\n🔴 Limite semanal esgotado"
+                    elif not short:
+                        text += "\n🟠 Limite de 5h esgotado"
+                if event in ("weekly", "short"):
+                    status = self.depleted.get(tag)
+                    if status and (detail := exhausted_countdown(status, time.time())):
+                        text += "\n\n" + detail
+                    if isinstance(service, AccountDesktop) and service.project:
+                        from bot.desktop_usage import recommendations
+                        text += "\n\n" + recommendations(service.routes(owner), self.capacity_samples, time.time(), tag)
                 if notify and status.overdue:
                     stamp = datetime.fromtimestamp(status.target)
                     text += f"\nPrazo · {stamp:%d/%m %H:%M}\n\n{status.risk}"
                     if status.remaining[0] == 0:
                         text += "\n🟠 Aguarde a renovação das 5h."
                     else:
-                        text += "\n⚡ Prioridade de uso até zerar ou renovar a semana."
+                        text += ("\n⚡ Prioridade temporária até o horário previsto." if status.forecast_until
+                                 else "\n⚡ Prioridade de uso até zerar ou renovar a semana.")
                 elif notify:
-                    due = renewal(status.target, time.time())
-                    text += f"\n\nSaldo semanal · {status.remaining[1]:g}%\nPrazo {due}\n\n{status.risk}"
-                    if getattr(status, "goal", None):
-                        text += "\n\n" + "\n".join(status.goal.lines(time.time()))
+                    text += "\n\n" + weekly_warning(status, time.time())
+                if notify and status.overdue and getattr(status, "forecast_until", None):
+                    text += f"\n\n🌐 Reset previsto · {datetime.fromtimestamp(status.forecast_until):%d/%m %H:%M} · sem confirmação"
                 keyboard = quick_keys([[("👤 Contas", "accounts"), ("📊 Limites", "usage")]])
             try:
                 copy = copy_allowed(service.gate, owner)
-                await send_panel(self.app.bot, text, chat_id=owner, fallback_check=fallback,
+                sent = await send_panel(self.app.bot, text, chat_id=owner, fallback_check=fallback,
                                  protect_content=not copy, reply_markup=keyboard)
+                if not item and health_event and sent and self.bind() == (owner, scope):
+                    self.notified[tag] = event
+                if event == "approval" and sent:
+                    self.approval_messages[item.tid, item.turn, tag] = (sent.message_id, item)
                 if notify:
                     risk_notice(service.gate, owner, scope, tag, status, sent=True)
                     if self.app.bot_data.get("capacity_notice"):

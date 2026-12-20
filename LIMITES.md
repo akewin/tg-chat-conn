@@ -16,7 +16,7 @@ A primeira solicitação que usa a franquia de 5h após o vencimento inicia a pr
 - O bot usa a conta autorizada no cofre, uma pasta vazia e um turno temporário com o texto fixo `OK`, GPT-6 Luna e esforço baixo. Não abre o projeto, não usa /compact, não troca o perfil ativo do Desktop e não cria tópico. O modelo precisa estar disponível na conta. Os ciclos não resgatam resets.
 - Um saldo de 100% também pode indicar uma janela em uso. Duas leituras espaçadas devem indicar vencimento móvel, próximo a cinco horas de cada consulta. O bot só confirma o início se o vencimento se estabilizar depois do turno. Esse sinal é empírico e pode mudar. Uso simultâneo em outro cliente pode iniciar a janela no intervalo entre a consulta e o envio.
 - Uma janela ativa aguarda a renovação. Uso comum indisponível, modelo ausente, planos sem as duas janelas, créditos extras disponíveis ou desconhecidos, semanal com 1% ou menos e dados inconclusivos impedem o envio. A proteção se baseia no estado informado pelo servidor. Não existe reserva atômica de cota com outros clientes.
-- Uma execução em andamento adia os ciclos de todas as contas. Um recibo pendente adia apenas a conta do envio. Confira /status na conversa do envio original. A tentativa é registrada antes do turno e impede outra solicitação por pelo menos 5h e 10 segundos, inclusive após falha ou reinício. **Sem confirmação** indica que o resultado não foi comprovado.
+- Uma execução em andamento adia os ciclos de todas as contas. Um recibo pendente adia apenas a conta do envio. Confira /status na conversa do envio original. A tentativa é registrada antes do turno e impede outra solicitação por 5h e 10 segundos, inclusive após falha ou reinício. A única exceção exige envio anterior confirmado, recarga semanal antecipada observada em leituras próximas sem queda ou aumento de créditos, recuperação das 5h para 100% e nova confirmação de janela móvel. A previsão sozinha nunca basta. Com saldo semanal positivo observado após o esgotamento, o agendador reavalia a conta na próxima rodada dentro do horário autorizado, sem esperar a data antiga. As rodadas são sequenciais e aguardam o bot livre. **Sem confirmação** indica que o resultado não foi comprovado.
 - As tentativas e medições disponíveis ficam separadas por 90 dias no registro local assinado de consumo. As estatísticas de tokens das conversas não incluem sessões efêmeras. O saldo oficial já reflete o uso da automação. Com alertas do Desktop ligados, o privado recebe falhas, com repetição limitada, e um resumo do dia anterior quando houver tentativas nas contas selecionadas.
 
 ## Capacidade geral
@@ -54,13 +54,27 @@ Limite 5h esgotado
 ▸ Detalhes e metas
 ```
 
+## Reserva semanal inteligente
+
+A reserva começa desativada. Ao ativar, o padrão de 3% vale para contas atuais e futuras de todos os projetos do pareamento. Cada conta pode herdar o padrão, ter um teto de 1 a 15 pontos percentuais da cota semanal ou ficar de fora com 0%. As preferências individuais continuam salvas ao desativar o recurso. Veja [como configurar no Telegram](COMANDOS.md#reserva-semanal) e [no Windows](WINDOWS.md#administrar-contas-limites-e-tópicos-no-windows).
+
+O prazo efetivo é o menor entre a renovação, a meta individual e a previsão geral com margem ainda aplicável. A partir da próxima renovação de 5h informada pelo Codex, o Telecode projeta janelas consecutivas de cinco horas. A última começa estritamente antes do prazo. Se a renovação das 5h coincidir com o prazo ou cair depois dele, a reserva é liberada agora. A hora projetada pode mudar quando uma janela não é iniciada imediatamente. A liberação não agenda um envio.
+
+O saldo protegido é o menor entre o saldo semanal, o teto configurado e a quantidade estimada que cabe no tempo útil da última janela. O cálculo começa com 15 pontos por cinco horas e usa a proporção observada nos últimos 14 dias. Quando disponíveis, o ritmo histórico da conta e a média das últimas 24 horas reduzem esse teto. Por exemplo, entre as 21h e um prazo às 23h, o teto inicial é de 6 pontos. Uma meta de 3% protege 3 pontos, uma de 10% protege no máximo 6.
+
+Para janelas finais sobrepostas, o bot divide a velocidade somada das contas com observações recentes entre as concorrentes. Se a medição de ritmo estiver incompleta, reparte a estimativa de uma janela. Usa os últimos dados já observados de cada conta por até 30 minutos, por isso a primeira consulta pode ser parcial. O valor é recalculado nas próximas leituras. A liberação manual vale apenas para o vencimento semanal verificado. Uma nova renovação reativa a regra.
+
+Ao atingir a reserva, a conta deixa de disputar envios automáticos e o ciclo de 5h não inicia o turno de abertura. Uma conta fixa ou exclusiva continua vinculada e exige liberação para usar o saldo protegido. Na última janela, a conta elegível recebe prioridade adicional, preservando a precedência de prazos já vencidos. O gráfico de capacidade marca em roxo a parte reservada nas amostras coletadas desde a ativação. O saldo protegido não conta como gasto.
+
+O Telecode verifica a cota antes do turno. Um pedido pode gastar mais que o saldo livre, e o Desktop, o VS Code e outros clientes podem usar a mesma conta. A reserva não interrompe tarefas, não resgata créditos e não constitui uma trava do provedor. O monitor de alertas usa a preferência existente de avisos de contas e pode demorar até a próxima consulta para perceber uma transição.
+
 ## Disponibilidade e prioridade
 
 No privado, **Compacto** é a visualização inicial. A cor indica o saldo das janelas, sem conceder autorização de envio. ⭐ identifica a conta selecionada no privado, ⚡ a primeira elegível na ordem de prioridade e 🔜 a próxima candidata à troca automática quando aplicável. A conta selecionada e a ordem de exibição são independentes. O relógio ⏰ destaca resets que expiram em até 48 horas.
 
 Abra **Detalhes e metas** em uma conta ou use **Detalhado** para ver todas as datas. As projeções da coluna **No ritmo atual** usam a amostra recente, descontam a espera pelas 5h e param no prazo ou no esgotamento do saldo. O travessão indica amostra insuficiente. Os alertas ficam visíveis mesmo com os detalhes recolhidos. Se o Telegram rejeitar o Rich Text, use **Detalhado** para ler os dados em texto simples.
 
-No Telegram, cada conta tem um bloco com o saldo disponível, a renovação de cada janela e os resets bancados. Se um limite zerar, a renovação que libera esse limite aparece primeiro. As metas de 1h, 5h, 24h e 48h indicam o consumo acumulado desejado desde a consulta, em pontos percentuais da cota semanal. Compare cada prazo separadamente, sem somar os valores.
+No Telegram, cada conta tem um bloco com o saldo disponível, a renovação de cada janela e os resets bancados. Com a semana esgotada, aparece a contagem até a renovação semanal. Se houver uma previsão global anterior ainda válida para a conta, aparece também o tempo até a possível recarga, sem descontar a margem de consumo. No fixado, `🌐?` indica essa previsão. A contagem das 5h só aparece com saldo semanal disponível. As metas de 1h, 5h, 24h e 48h indicam o consumo acumulado desejado desde a consulta, em pontos percentuais da cota semanal. Compare cada prazo separadamente, sem somar os valores.
 
 Nos detalhes de `/limites` e `/quota`, as duas janelas mostram o tempo restante e a data e hora da renovação no horário do PC sempre que o Codex informa os prazos. Em `/status`, a consulta fica restrita à conta da conversa e mostra apenas tempos relativos. Os limites são compartilhados pelas conversas dessa conta.
 
@@ -86,9 +100,27 @@ O total soma as taxas individuais das contas com metas calculáveis. O painel di
 
 A sobra prevista usa o ritmo dinâmico abaixo, com referência inicial de 48h e suavização. Por isso pode divergir da comparação com as últimas 24h. O aviso de risco segue **Permissões → Alertas do Desktop** e o controle de repetição por conta e prazo. O Telegram privado detalha a meta e a bandeja mostra a previsão sem identificar a conta. Confira o [gráfico de metas](CONSUMO.md#metas).
 
+### Prazo geral para reset previsto
+
+No Telegram privado e no Windows, cole o aviso ou digite a data e a hora. PST usa UTC−8 e PDT usa UTC−7. PT segue o horário de Los Angeles na data indicada. Para horas repetidas ou inexistentes durante as mudanças de horário, informe PST, PDT ou UTC.
+
+“Hoje” e “amanhã” (também “today” e “tomorrow”) usam a data no fuso indicado no momento da leitura. Confira a data ao colar avisos antigos. Se houver uma data explícita junto de uma referência relativa, a explícita prevalece. Por exemplo, `Dec 20, 00:00 UTC` equivale a 19/12 às 21h em Brasília em 2026. Duas datas explícitas exigem escolher uma. Revise a origem, UTC e o horário local antes de confirmar. A confirmação mantém o instante da prévia mesmo que o dia mude.
+
+Uma previsão é uma meta de planejamento, sem garantia de recarga. Ela vale até o instante previsto para todas as contas ativas do pareamento, inclusive as ativadas nesse período, em todos os projetos. Contas sem leitura semanal válida não recebem projeções. A previsão não concede acesso a contas, não ativa a troca automática e não cria tarefas.
+
+A prioridade, as metas de consumo, os gráficos de ritmo e os alertas usam o prazo mais próximo entre a renovação semanal, a meta individual e o horário previsto menos a margem escolhida. Se ainda houver saldo quando a margem começar, a meta geral fica vencida até o horário previsto. Depois, as contas seguem suas próprias metas e renovações, mesmo se o anúncio não se concretizar.
+
+Uma recarga semanal antecipada detectada entre duas leituras próximas após configurar a previsão, sem variação no número de créditos, encerra a meta geral apenas para essa conta. É uma inferência local. A renovação de 5h, o recebimento de créditos e o uso identificado de um reset bancado não encerram a meta geral. Nenhum saldo real é alterado pelo Telecode.
+
 ### Prazo e ritmo por conta
 
-O dono pode definir a meta [no Telegram](COMANDOS.md#prazo-de-consumo) ou [no Windows](WINDOWS.md#administrar-contas-limites-e-tópicos-no-windows). A meta vale para a conta em todos os projetos do pareamento. Sem antecipação vale a renovação semanal. A data fixa vale para o ciclo atual e termina ao zerar o saldo semanal ou mudar de ciclo. A antecipação recorrente subtrai de 1 a 167 horas de cada renovação e continua no ciclo seguinte.
+No Windows, abra **Contas e tópicos → Limites** e veja **Ritmo semanal** abaixo dos saldos de cada conta. No Telegram, em **/limites**, a linha `🎯 ───●┼──── 🟡 0,75× · +20h` compara o ritmo observado à meta da conta. O centro representa 1×. À esquerda há risco de sobra e à direita o saldo pode acabar cedo. Verde indica até 10% de diferença, amarelo e laranja indicam desvios e vermelho destaca extremos ou capacidade insuficiente. **+20h** indica que faltariam vinte horas para consumir o saldo no prazo. **−20h** indica esgotamento vinte horas antes. O sinal positivo representa uma projeção, sem transferência de saldo para a semana seguinte.
+
+A meta divide o saldo semanal pelo tempo útil até o prazo personalizado ou a renovação semanal, descontando a espera se a janela de 5h estiver esgotada. A linha usa o ritmo das últimas 24h com pelo menos duas horas observadas. Se faltar essa amostra, usa a previsão histórica da conta quando disponível. Sem dados suficientes, aguarda histórico. As previsões detalhadas e a prioridade usam o ritmo suavizado de até 14 dias e podem divergir do ritmo recente.
+
+Como estimativa inicial, uma janela de 5h completa equivale a 15 pontos percentuais da semana. A proporção passa a usar as quedas de saldo observadas na conta nos últimos 14 dias quando há pelo menos três intervalos com consumo e 100 pontos de 5h acumulados. Só entram pares com a mesma renovação de 5h registrada e o mesmo ciclo semanal, sem aumento de saldo. A previsão inclui esperas de 5h. A sobra mínima supõe uso integral das janelas que começam antes do prazo, sem gastar resets bancados.
+
+O dono pode definir a meta [no Telegram](COMANDOS.md#prazo-de-consumo) ou [no Windows](WINDOWS.md#administrar-contas-limites-e-tópicos-no-windows). A meta vale para a conta em todos os projetos do pareamento. Sem antecipação vale a renovação semanal. A data fixa futura permanece salva mesmo com saldo zero ou mudança de ciclo. Se o reset geral antecipar a meta, a data individual volta a valer assim que a recarga for identificada nessa conta ou a previsão expirar. Uma data já vencida termina ao zerar o saldo semanal ou mudar de ciclo. A antecipação recorrente subtrai de 1 a 167 horas de cada renovação e continua no ciclo seguinte.
 
 Se o prazo vencer com saldo semanal, o painel mostra quanto resta e mantém a prioridade. Se a janela de 5h estiver esgotada, a conta aguarda a renovação das 5h para voltar a disputar o próximo envio. A configuração de cada conversa e as permissões de envio continuam valendo. Para desistir da meta, remova ou substitua o prazo. A data de renovação exibida é sempre a real.
 
@@ -138,7 +170,7 @@ O índice de limites contém identificadores opacos, e-mails mascarados e tipos.
 
 No privado, abra **/renovacoes** para paginar as detecções por conta e escolher os avisos em **Configurar avisos** ou **Permissões → Alertas do Desktop → Avisos de resets**. Os alertas gerais precisam estar ativos. Os avisos de 5h e semanal começam ativos, respeitando escolhas já salvas. Cada renovação informa os dois saldos e a disponibilidade, mesmo com o outro limite esgotado. Renovações simultâneas geram duas mensagens. Se nenhum aviso específico for enviado, a recuperação da conta ainda pode gerar o aviso geral.
 
-No Telegram em **/consumo** e no Windows em **Consumo**, escolha **Resets · 90 dias** ou **Evolução do saldo** e filtre pela conta. Os gráficos diários de tokens por modelo e esforço marcam em laranja os dias com recarga. As cotas podem incluir outros projetos. O PNG pode ser exportado.
+No Telegram em **/consumo** e no Windows em **Consumo**, escolha **Resets · 90 dias** ou **Evolução do saldo** e filtre pela conta. Os gráficos diários de tokens por modelo e esforço marcam em laranja apenas aumentos do saldo semanal classificados como recarga antecipada ou reset bancado provável, com até 30 minutos entre leituras. Renovações normais, aumentos só na janela de 5h e mudanças de origem indeterminada continuam no histórico, sem ponto laranja. A regra vale também ao gerar novamente gráficos antigos. As cotas podem incluir outros projetos. O PNG pode ser exportado.
 
 A partir da primeira leitura completa de cada conta, o monitor compara saldo, vencimentos e número de créditos. As leituras vêm das consultas normais, geralmente a cada cinco minutos com os alertas ativos. O horário indica detecção. Não há resgate de créditos, reprodução de conversas ou investigação retroativa. O armazenamento local assinado mantém os eventos por até 90 dias e as amostras de saldo por 14 dias, com descarte ao acessar a conta.
 

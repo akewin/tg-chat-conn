@@ -41,16 +41,20 @@ def order_button(priority, menu):
 
 
 def account_summary(tags, limits):
-    available = exhausted = 0
+    available = exhausted = frozen = 0
     for tag in tags:
         if status := limits.get(tag):
             short, week = status.remaining[:2]
             if short == 0 or week == 0:
                 exhausted += 1
+            elif getattr(status, "frozen", False):
+                frozen += 1
             elif short is not None and week is not None:
                 available += 1
-    unknown = len(tags) - available - exhausted
+    unknown = len(tags) - available - exhausted - frozen
     summary = f"Total · {len(tags)}\n🟢 Disponíveis · {available}\n🔴 Esgotadas · {exhausted}"
+    if frozen:
+        summary += f"\n❄️ Reservadas · {frozen}"
     if unknown:
         summary += f"\n⚪ Não verificadas · {unknown}"
     from core.capacity import compact

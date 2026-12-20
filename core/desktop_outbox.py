@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from config import DATA_DIR
 from core.desktop_rpc import DesktopError
+from core.delivery_journal import Journal
 
 
 @dataclass(frozen=True)
@@ -21,14 +22,17 @@ class Receipt:
     def accepted(self):
         return self.state in {
             "running", "clients", "writer", "proxy", "identity", "events", "cancelled", "session",
+            "rpc_closed", "rpc_turn", "rpc_invalid", "rpc_request",
             "client_path", "client_exit", "client_timeout", "client_inventory", "client_version", "client_io",
+            "client_launch", "client_missing", "client_denied", "client_sharing", "client_changed", "client_read",
         }
 
 
-class Outbox:
+class Outbox(Journal):
     def __init__(self, path=DATA_DIR / "desktop-queue.sqlite"):
         self.path = path
         with closing(self._db()) as db:
+            self.setup(db)
             db.execute("""CREATE TABLE IF NOT EXISTS pending (
                 thread_tag TEXT PRIMARY KEY, client_id TEXT UNIQUE NOT NULL,
                 account_tag TEXT NOT NULL, state TEXT NOT NULL)""")
@@ -67,21 +71,27 @@ class Outbox:
 
     def finish_review(self, receipt):
         with closing(self._db()) as db:
+            db.execute("BEGIN IMMEDIATE")
             deleted = db.execute("""DELETE FROM pending WHERE thread_tag=? AND client_id=?
                                     AND account_tag=? AND state=?""",
                                  (self._key(receipt.thread_id), receipt.client_id, receipt.owner, receipt.state))
             if deleted.rowcount != 1:
                 raise DesktopError("Recibo alterado. Confira /status.")
+            db.execute("UPDATE delivery SET stage='closed' WHERE client=? AND stage='waiting'", (receipt.client_id,))
+            db.commit()
 
     def owned_by(self, account_tag):
         with closing(self._db()) as db:
             return db.execute("SELECT 1 FROM pending WHERE account_tag<>? LIMIT 1",
                               (account_tag,)).fetchone() is None
 
-    def reserve(self, tid, account_tag):
+    def reserve(self, tid, account_tag, *, ticket=None):
         receipt = Receipt(str(uuid4()), account_tag, tid, "unknown")
         try:
-            with closing(self._db()) as db:
+            with closing(self._db()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                if ticket:
+                    self.register(db, receipt, ticket)
                 db.execute("INSERT INTO pending VALUES (?,?,?,?)",
                            (self._key(tid), receipt.client_id, account_tag, receipt.state))
         except sqlite3.IntegrityError:
@@ -93,7 +103,19 @@ class Outbox:
             db.execute("UPDATE pending SET state=? WHERE client_id=? AND account_tag=?",
                        (state, receipt.client_id, receipt.owner))
 
-    def finish(self, receipt):
-        with closing(self._db()) as db:
+    def for_status(self, tid, cid):
+        receipt = self.pending(tid)
+        if receipt or not cid:
+            return receipt
+        # A entrega pode continuar depois de a execução ter sido conciliada.
+        row = self.delivery(cid)
+        if row and row["thread"] == self._key(tid) and row["stage"] == "ready":
+            return Receipt(cid, row["account"], tid, "running")
+
+    def finish(self, receipt, *, answer=False):
+        with closing(self._db()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("DELETE FROM pending WHERE client_id=? AND account_tag=?",
                        (receipt.client_id, receipt.owner))
+            db.execute("UPDATE delivery SET stage=? WHERE client=? AND stage='waiting'",
+                       ("ready" if answer else "closed", receipt.client_id))

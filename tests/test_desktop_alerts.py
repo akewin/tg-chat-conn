@@ -252,6 +252,25 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.message.reply_text.await_args.kwargs["protect_content"])
         self.assertIn("Mensagem original", self.message.reply_text.await_args.args[0])
 
+    async def test_confirmed_approval_edits_original_only_after_resolution(self):
+        self.bot.send_message.return_value.message_id = 761
+        self.live.return_value = {self.tid: (self.item.tag, "approval")}
+        await self.tick()
+        self.bot.send_message.assert_not_awaited()
+        self.monitor.approval_since[self.tid, self.item.turn, self.item.tag] -= 6
+        await self.tick()
+        self.monitor.recent.clear()
+        await self.tick()
+        self.live.return_value = {}
+        await self.tick()
+        self.bot.edit_message_text.assert_not_awaited()
+        self.live.return_value = {self.tid: (self.item.tag, "active")}
+        await self.tick()
+        await self.tick()
+        self.bot.send_message.assert_awaited_once()
+        self.bot.edit_message_text.assert_awaited_once()
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["message_id"], 761)
+
     async def test_waiting_changes_and_legacy_visibility(self):
         self.rows[self.tid] = replace(self.item, tag=None)
         for event, label in [("question", "resposta"), ("approval", "Aprovação"), ("visible", "Falha")]:
@@ -259,6 +278,8 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
             if event == "visible":
                 self.rows[self.tid] = replace(self.rows[self.tid], status="failed")
             await self.tick()
+            if event == "approval":
+                self.monitor.approval_since[self.tid, self.item.turn, self.item.tag] -= 6
             await self.tick()
             self.assertIn(label, self.bot.send_message.await_args.kwargs["text"])
         self.assertEqual(self.bot.send_message.await_count, 3)
@@ -275,6 +296,77 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         await self.tick()
         self.bot.send_message.assert_not_called()
 
+    def test_top3_filters_and_uses_switch_priority(self):
+        from bot.desktop_usage import recommendations
+        from core.limit_display import Availability
+        from core.conversation_routes import Route
+        routes = [Route(i, "private@example.com", "plus", i != 1, str(i), "p", "k", "s") for i in range(9)]
+        samples = {r.tag: (1000, Availability("", (0, -r.number), "", (70, 35, None), "", True,
+                                            resets=(2000, 4600))) for r in routes}
+        samples["8"] = (500, samples["8"][1])
+        samples["7"] = (1000, replace(samples["7"][1], frozen=True))
+        samples["6"] = (1000, replace(samples["6"][1], eligible=False))
+        text = recommendations(routes, samples, 1000, "5")
+        self.assertEqual([line.split(" · ")[0] for line in text.splitlines()[1:]],
+                         ["1. Conta 4", "2. Conta 3", "3. Conta 2"])
+        self.assertIn("35% · renova em 1h", text)
+        self.assertNotIn("@", text)
+        self.assertIn("Nenhuma", recommendations(routes[:2], samples, 1000, "0"))
+
+    async def test_top_command(self):
+        from bot.desktop_usage import top_command
+        from core.desktop_usage import collect_usage
+
+        async def collect(*args, **kwargs):
+            return await collect_usage(*args, **kwargs, isolated=self.channel)
+
+        with patch("bot.desktop_usage.collect_usage", side_effect=collect):
+            await top_command(self.update, self.ctx)
+            await self.data["usage_task"]
+        self.assertIn("Recomendadas", self.message.reply_text.await_args.args[0])
+
+    async def test_rpc_failure_categories(self):
+        from core.usage_rpc import UsageRPC, LoginRequired, CommunicationError, IdentityError
+        for reason, expected in (("HTTP 401", LoginRequired), ("HTTP 403", IdentityError),
+                                 ("HTTP 503", CommunicationError), ("timeout", CommunicationError)):
+            rpc = UsageRPC(None)
+            rpc._send = AsyncMock()
+            rpc._receive = AsyncMock(return_value={"id": rpc.sequence+1, "error": {"message": reason}})
+            with self.assertRaises(expected):
+                await rpc._request("account/rateLimits/read", {})
+
+    async def test_consultation_recovery_independent_from_quota(self):
+        from core.usage_rpc import LoginRequired
+        async def poll():
+            await self.monitor.quotas(42, self.scope)
+            await self.monitor.deliver(42, self.scope)
+        self.a.data["rateLimitsByLimitId"]["codex"]["secondary"]["usedPercent"] = 100
+        await poll()
+        self.bot.send_message.reset_mock()
+        for exc, expected in ((TimeoutError("PRIVATE"), "comunicação"), (LoginRequired(), "expirada")):
+            with patch.object(self.a, "call", side_effect=exc):
+                await poll()
+                self.bot.send_message.assert_not_called()
+                await poll()
+                await poll()
+                self.bot.send_message.assert_awaited_once()
+                alert = self.bot.send_message.await_args.kwargs["text"]
+                self.assertIn(expected, alert)
+                self.assertNotIn("PRIVATE", alert)
+            if isinstance(exc, TimeoutError):
+                primary = self.a.data["rateLimitsByLimitId"]["codex"]["primary"]
+                with patch.dict(primary, usedPercent=None):
+                    await self.monitor.quotas(42, self.scope)
+                    self.assertFalse(any(event == "restored" for _, event, _ in self.monitor.pending))
+            await poll()
+            await poll()
+            self.assertEqual(self.bot.send_message.await_count, 2)
+            restored = self.bot.send_message.await_args.kwargs["text"]
+            self.assertIn("restabelecida", restored)
+            self.assertIn("5h esgotado", restored)
+            self.assertNotIn("Cota disponível", restored)
+            self.bot.send_message.reset_mock()
+
     async def test_limits_all_profiles_deduplicate_and_delay_errors(self):
         async def poll():
             await self.monitor.quotas(42, self.scope)
@@ -286,16 +378,34 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         self.bot.send_message.assert_awaited_once()
         sent = self.bot.send_message.await_args.kwargs
         self.assertIn("5h esgotado", sent["text"])
+        self.assertIn("5h · renova em", sent["text"])
         self.assertIn("Conta 1", sent["text"])
+        self.assertIn("1. Conta 2", sent["text"])
+        self.assertNotIn("Conta 1", sent["text"].split("🏆")[-1])
         self.assertNotIn("@", sent["text"])
         self.a.user = "other"
         await poll()
         self.bot.send_message.assert_awaited_once()
         await poll()
-        self.assertIn("Falha", self.bot.send_message.await_args.kwargs["text"])
+        self.assertIn("Falha de autenticação", self.bot.send_message.await_args.kwargs["text"])
         self.b.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
         await poll()
         self.assertIn("semanal", self.bot.send_message.await_args.kwargs["text"])
+
+    async def test_both_exhausted_only_weekly_and_global_prediction(self):
+        from core import reset_plan
+        now = int(time.time())
+        reset_plan.save(self.gate, 42, self.scope, None, now + 7200, 60)
+        await self.monitor.quotas(42, self.scope)
+        bucket = self.b.data["rateLimitsByLimitId"]["codex"]
+        bucket["primary"].update(usedPercent=100, resetsAt=now + 86400)
+        bucket["secondary"].update(usedPercent=100, resetsAt=now + 9300)
+        await self.monitor.quotas(42, self.scope)
+        await self.monitor.deliver(42, self.scope)
+        text = self.bot.send_message.await_args.kwargs["text"]
+        self.assertIn("Semanal · renova em 1d", text)
+        self.assertIn("Possível reset global em 2h", text)
+        self.assertNotIn("5h", text)
 
     async def test_default_on_can_disable_and_reenable(self):
         self.assertTrue(alerts_enabled(self.gate, 42, self.scope))
@@ -394,8 +504,7 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         self.live.side_effect = DesktopError("indisponível")
         await self.tick()
         await self.tick()
-        self.bot.send_message.assert_awaited_once()
-        self.assertIn("Aprovação", self.bot.send_message.await_args.kwargs["text"])
+        self.bot.send_message.assert_not_awaited()
         fire(hook_event_name="PreToolUse", tool_name="request_user_input_async")
         await self.tick()
         self.assertIn("resposta", self.bot.send_message.await_args.kwargs["text"])

@@ -17,7 +17,7 @@ PAGE_TTL = 600
 READ_TTL = 24 * 60 * 60
 MAX_READ_PANELS = 32
 _STATIC = {v: "nav:" + k for k, v in NAV.items()}
-_PAIRS = {(CHATS[0], ACCOUNTS[0]), (USAGE[0], HELP[0]), (CHATS[0], HOME[0]),
+_PAIRS = {("🤖 Modelo", "⚡ Esforço"), (CHATS[0], ACCOUNTS[0]), (USAGE[0], HELP[0]), (CHATS[0], HOME[0]),
           (ACCOUNTS[0], HOME[0]), ("➕ Adicionar conta", "✏️ Apelidos"),
           ("➕ Adicionar conta", "⚙️ Opções de contas"), ("✏️ Apelidos", "🎯 Prazos de consumo"),
           ("🔄 Atualizar contas", USAGE[0]), ("🔔 Alertas do Desktop", "🧠 Acompanhamento"),
@@ -66,6 +66,8 @@ def _keyboard(buttons, nonce):
         else:
             button = InlineKeyboardButton(label, callback_data=callback or f"pc:{nonce}:{i}")
         pair = action[0] == "chart" and action[1] == "open" and i % 2 == 1 and previous
+        if action[0] == "model" and action[-1] in ("quick-fixed", "quick-once"):
+            pair = i % 2 == 1
         if pair or (previous, label) in _PAIRS:
             rows[-1].append(button)
             previous = None

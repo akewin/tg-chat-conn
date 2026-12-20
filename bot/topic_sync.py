@@ -53,6 +53,14 @@ def configure(forum, owner, key, mode, service, *, reverse=None):
                            seen=[], suggestions={}))
 
 
+def occupied(tid):
+    from core.conversation_lock import writer_in_use
+    try:
+        return writer_in_use(tid)
+    except DesktopError:
+        return None
+
+
 async def preview(forum, owner, service, tids):
     if not 1 <= len(tids) <= BATCH or len(set(tids)) != len(tids):
         raise DesktopError("Selecione de uma a cinco conversas distintas.")
@@ -62,6 +70,12 @@ async def preview(forum, owner, service, tids):
         raise DesktopError(f"Confira os vínculos existentes em {command_ref('topics')}.")
     result = []
     for tid in tids:
+        if not group.get("plain") and await asyncio.to_thread(occupied, tid):
+            from bot.topic_recovery import metadata
+            saved, name, context, marker = await metadata(forum, owner, service, tid)
+            context.reservation = marker
+            result.append((saved, name, context))
+            continue
         view, name, _, _ = await service.history(owner, tid, structured=True)
         context = SimpleNamespace(user_data=dict(link=view, selected=tid))
         result.append((forum.selection(owner, context, service), title_forum(name), context))
@@ -148,6 +162,8 @@ async def scan(forum, owner):
         return
     updated = dict(group, seen=[*group.get("seen", []), tid])
     info = f"{service.project.name} · 🗂 {forum.group_name}\n{title}\n👤 {service.route.title}"
+    if getattr(batch[0][2], "reservation", None):
+        info += "\n🔒 Em uso no PC · envio bloqueado até validar o histórico."
     if mode == "auto":
         # Marcar antes da chamada externa. Não repetir em caso de timeout após criação.
         forum.save(owner, updated)
@@ -224,6 +240,11 @@ def schedule(app, root):
                 else:
                     await discover(target, owner)
                     if prefs.get("auto_restore", True):
+                        from bot.topic_lifecycle import step
+                        try:
+                            await step(target, owner)
+                        except Exception as exc:
+                            logger.warning("Estado dos tópicos adiado (%s)", type(exc).__name__)
                         await scan(target, owner)
         except Exception as exc:
             logger.warning("Sincronização de tópicos suspensa neste ciclo (%s)", type(exc).__name__)

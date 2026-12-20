@@ -113,6 +113,9 @@ def frame(meter, summaries, *, account=""):
 
 def receipt(meter, heading="📊 Medição encerrada", note=""):
     """Nunca conservar atividades ou resumos temporários no recibo."""
+    issue = getattr(meter, "edit_issue", None)
+    if isinstance(issue, str) and issue:
+        note += "\n🔎 Última recusa · " + issue
     if not meter or not (meter.previous or meter.live):
         return heading + ("\n\n" + note if note else ""), None
     elapsed = meter.elapsed if meter.finished else max(0, int(time.monotonic() - meter.started))

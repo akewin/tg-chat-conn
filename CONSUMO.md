@@ -2,6 +2,13 @@
 
 > O painel usa as cotas das contas cadastradas e a telemetria das conversas locais do projeto configurado. Não mede cobrança ou faturamento. Confira também [prazos e prioridade](LIMITES.md#prazo-e-ritmo-por-conta).
 
+
+## Eficiência por pedido
+
+No fim do turno, abra o bloco de tokens no Telegram ou confira a medição no Windows. As medições contam atualizações distintas de uso, não necessariamente chamadas individuais ao modelo. As ações contam identificadores de ferramentas observados no turno. O painel mostra a origem do modelo e do esforço e indica divergências conhecidas. Se o par informado pela conversa divergir do padrão retomado e estiver indisponível, o envio é bloqueado até escolher outro par. Uma escolha explícita prevalece.
+
+O histórico original continua sendo usado. Mudanças na conta, no contexto ou nas ferramentas podem afetar o cache. Na prioridade automática, um empate exato favorece a conta atual se foi a última usada pelo Telegram na conversa nos últimos dez minutos. Não há garantia de reaproveitamento. Nos gráficos de tokens, o rodapé informa separadamente o consumo medido dos ciclos de 5h das contas selecionadas no período, sem somá-lo ao projeto.
+
 ## Consumo por prompt
 
 O acompanhamento usa os eventos de uso do Codex para o turno iniciado pelo Telecode AI. Durante o processamento, observe a mensagem de envio ou **Consumo** no Windows. No Windows, as medições intermediárias aparecem no máximo a cada cinco segundos. No Telegram, o [painel ao vivo](COMANDOS.md#acompanhamento-em-tempo-real) confere mudanças a cada três segundos e, depois dos primeiros 30 segundos, atualiza o relógio em intervalos de 15 segundos. O painel respeita as pausas solicitadas pelo Telegram. Pode haver apenas um evento no final. A linha de conclusão encerra a medição e o estado do pedido continua disponível em **/status**.

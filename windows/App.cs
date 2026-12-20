@@ -305,6 +305,10 @@ namespace Telecode {
                             surplus / 100.0), Forms.ToolTipIcon.Warning);
                     if (line == "SURPLUS" && tray.Visible)
                         tray.ShowBalloonTip(5000, "Telecode AI", "Risco de sobra semanal. Confira a meta por hora e o ritmo real em Limites.", Forms.ToolTipIcon.Warning);
+                    if ((line == "RESERVED" || line == "RELEASED") && tray.Visible)
+                        tray.ShowBalloonTip(5000, "Telecode AI · Reserva semanal",
+                            (line == "RESERVED" ? "Saldo reservado." : "Saldo liberado.") +
+                            " Confira a conta em Limites.", Forms.ToolTipIcon.Info);
                     if (line == "CAPACITY" && tray.Visible)
                         tray.ShowBalloonTip(5000, "Telecode AI", "Capacidade baixa. Confira os limites das contas.", Forms.ToolTipIcon.Warning);
                     if (line == "READY") {
@@ -452,6 +456,9 @@ namespace Telecode {
             if (target == "Charts") {
                 Label("PromptLive").Text = "Processando · 1min 48s · Modelo A · Alto\n153.740 tokens\nEntrada 145.320 · cache 132.000\nSaída 8.420 · raciocínio 5.210";
                 LoadChart().GetAwaiter().GetResult();
+                LoadDeliveryStats().GetAwaiter().GetResult();
+                if (!Label("DeliveryStats").Text.Contains("P95"))
+                    throw new InvalidDataException("Diagnóstico de entrega indisponível");
             }
             if (target == "Accounts") {
                 LoadAccounts().GetAwaiter().GetResult();

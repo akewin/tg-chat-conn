@@ -17,6 +17,7 @@ SYMBOLS = {
     "🔒": ("Em uso no PC", ("💻", "🖥")),
     "🔴": ("Limite ou falha", ("❗", "‼")),
     "✅": ("Concluída", ("✅", "🏁")),
+    "📦": ("Arquivada", ("📦", "🗄")),
     "⚪": ("A verificar", ("🔎", "🔍")),
 }
 

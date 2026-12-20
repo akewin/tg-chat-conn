@@ -32,6 +32,38 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
             data.update(revision=panel["revision"], account=panel["rows"][0]["id"])
         return await admin.manage(dict(project=str(self.project), token="123456:TEST", input=True, options=data))
 
+    async def test_delivery_performance_without_remote_queries(self):
+        result = await self.call("performance")
+        self.assertEqual(result, {"summary": self.box.performance(self.scope)})
+        admin.Bot.assert_not_called()
+
+    async def test_reserve_settings_and_stale_panel(self):
+        panel = await self.call("panel")
+        self.assertFalse(panel["reserveOn"])
+        await self.call("reserve", panel, "toggle")
+        with self.assertRaises(admin.PanelError):
+            await self.call("reserve", panel, "toggle")
+        panel = await self.call("panel")
+        ref = panel["rows"][0]["refId"]
+        self.assertTrue(panel["reserveOn"])
+        with self.assertRaises(admin.PanelError):
+            await self.call("reserve", panel, "individual|16", refId=ref)
+        await self.call("reserve", panel, "individual|5", refId=ref)
+        panel = await self.call("panel")
+        self.assertIn("5%", panel["rows"][0]["reserveInfo"])
+        await self.call("reserve", panel, "inherit", refId=ref)
+        self.assertIn("padrão", (await self.call("panel"))["rows"][0]["reserveInfo"])
+        from core.consumption import record
+        import time
+        end = int(time.time()) + 86400
+        with record(self.gate, 42, self.scope, "c"*64, time.time()) as state:
+            state["end"] = end
+        panel = await self.call("panel")
+        with self.assertRaises(admin.PanelError):
+            await self.call("reserve", panel, f"release|{end-1}", refId=ref)
+        await self.call("reserve", panel, f"release|{end}", refId=ref)
+        self.assertIn("liberada", (await self.call("panel"))["rows"][0]["reserveInfo"])
+
     async def test_cycle_settings_and_stale_panel(self):
         self.records["c"*64]["projects"] = [admin.project_key(self.project)]
         write_catalog(self.gate, 42, self.scope, self.records)
@@ -58,6 +90,29 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(updated["rows"][0]["cycle"])
         await self.call("cycle_remove", updated)
         self.assertFalse((await self.call("panel"))["rows"][0]["cycle"])
+
+    async def test_forecast_preview_before_confirmation(self):
+        panel = await self.call("panel")
+        preview = await self.call("forecast_preview", panel, "tomorrow by 4pm PST|60")
+        self.assertIn("PST", preview["summary"])
+        self.assertTrue(preview["cursor"].endswith("00:00 UTC|60"))
+        self.assertFalse((await self.call("panel"))["hasForecast"])
+        await self.call("forecast_set", panel, preview["cursor"])
+        self.assertIn((await self.call("panel"))["forecast"], preview["summary"])
+
+    async def test_forecast_rejects_stale_revision(self):
+        import time
+        panel = await self.call("panel")
+        self.assertFalse(panel["hasForecast"])
+        date = time.strftime("%d/%m/%Y %H:%M UTC", time.gmtime(time.time()+86400))
+        await self.call("forecast_set", panel, date+"|60")
+        updated = await self.call("panel")
+        self.assertTrue(updated["hasForecast"])
+        self.assertIn("Meta geral", updated["forecast"])
+        with self.assertRaises(admin.PanelError):
+            await self.call("forecast_clear", panel)
+        await self.call("forecast_clear", updated)
+        self.assertFalse((await self.call("panel"))["hasForecast"])
 
     async def test_deadline_revision_and_remove(self):
         panel = await self.call("panel")
@@ -152,9 +207,59 @@ class WindowsAdmin(unittest.IsolatedAsyncioTestCase):
 
     async def test_limits_match_usage(self):
         panel = await self.call("panel")
-        with patch.object(admin, "collect_usage", AsyncMock(return_value=["Conta\nOrigem\n5h · 90%\nSemanal · 20%\nResets bancados · 0"])):
+        from core.limit_display import availability
+        from bot.limit_cards import pace_line
+        data = dict(rateLimits=dict(primary=dict(windowDurationMins=300, usedPercent=0, resetsAt=18000),
+                                    secondary=dict(windowDurationMins=10080, usedPercent=40, resetsAt=360000)))
+        async def collect(*args, report_rows, ranking, **kwargs):
+            report_rows.append(("c"*64, status, 0))
+            ranking.append(0)
+            return ["Conta\nOrigem\n" + status.text]
+
+        with patch.object(admin, "collect_usage", side_effect=collect):
+            for speed, pos, color in ((.75, 3, "yellow"), (1, 4, "green"), (1.5, 6, "orange"),
+                                      (0, 0, "red"), (None, None, "gray")):
+                status = availability(data, 0, target=60*3600, actual=None if speed is None else (speed, 12))
+                result = await self.call("limits", panel)
+                self.assertEqual(result["limits"], [status.text])
+                pace, = result["paces"]
+                self.assertEqual((pace["position"], pace["color"]), (pos, color))
+                self.assertTrue(pace_line(status).endswith(pace["label"]))
+                self.assertTrue(status.text.splitlines()[pace["windowLines"]].startswith("Resets bancados"))
+            status = availability(data, 0, target=12*3600, actual=(5, 12))
+            self.assertEqual((await self.call("limits", panel))["paces"][0]["warning"],
+                             "Sobra mínima estimada · 15 pp")
+            status = availability(data, 0, target=60*3600, measured=True, hours_full=100)
+            self.assertEqual((await self.call("limits", panel))["paces"][0]["label"], "1× · ideal")
+            status = availability(data, 10, target=5)
+            self.assertEqual((await self.call("limits", panel))["paces"], [None])
+            data["rateLimits"]["primary"]["usedPercent"] = 100
+            status = availability(data, 0, target=3600)
+            pace = (await self.call("limits", panel))["paces"][0]
+            self.assertEqual((pace["position"], pace["windowLines"], pace["label"]),
+                             (None, 2, "Sem janela até o prazo"))
+            data["rateLimits"]["secondary"]["usedPercent"] = 100
+            status = availability(data, 0, target=3600)
+            self.assertEqual((await self.call("limits", panel))["paces"], [None])
+
+    async def test_limits_keep_pace_with_account_when_ranked(self):
+        from core.limit_display import availability
+        self.records["d"*64] = dict(profile="f"*32, kind="personal")
+        write_catalog(self.gate, 42, self.scope, self.records)
+        panel = await self.call("panel")
+        data = dict(rateLimits=dict(primary=dict(windowDurationMins=300, usedPercent=10, resetsAt=18000),
+                                    secondary=dict(windowDurationMins=10080, usedPercent=40, resetsAt=360000)))
+        status = availability(data, 0, target=60*3600, actual=(.75, 12))
+        async def collect(*args, report_rows, ranking, **kwargs):
+            report_rows.extend([("c"*64, None, 0), ("d"*64, status, 0)])
+            ranking.extend([1, 0])
+            return ["Conta\nOrigem\n⚪ Sessão expirada", "Conta\nOrigem\n" + status.text]
+        with patch.object(admin, "collect_usage", side_effect=collect):
             result = await self.call("limits", panel)
-        self.assertEqual(result["limits"], ["5h · 90%\nSemanal · 20%\nResets bancados · 0"])
+            first, second = result["ranking"]
+            self.assertEqual(result["paces"][first]["label"], "0,75× · +20h")
+            self.assertIsNone(result["paces"][second])
+            self.assertEqual(result["limits"][second], "⚪ Sessão expirada")
 
     async def test_queue_grants_and_removal(self):
         panel = await self.call("panel")

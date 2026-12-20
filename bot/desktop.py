@@ -129,6 +129,10 @@ async def show_privacy(update, context, section=None):
         status += " pela Central de Segurança"
     else:
         buttons.append((action, ("set_copy", scope, not enabled)))
+        if desktop:
+            private = settings.get("private_reviews", False)
+            buttons.append(("🔐 Aprovações · " + ("Só privado" if private else "No tópico"),
+                            ("set_review", scope, not private)))
     await panel(update, context,
                 f"🔐 Permissões do Telegram\n\n{alert_status}\n{preview_status}\n"
                 f"{live_info}\n\n{resume_status}\n"
@@ -244,7 +248,7 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
         elif choose_account:
             mode = "🟢 Disponível\nPara continuar, toque em Escolher conta de envio."
         elif revision.method == "turn/start":
-            mode = "🟢 Disponível\nDigite sua mensagem aqui. Você poderá revisá-la antes de enviar."
+            mode = "🟢 Disponível\nDigite sua mensagem para revisão. Ao confirmar, o bot verificará o Codex no PC."
             if revision.abort_stamp:
                 mode = "⏸ Turno interrompido. Confira o pedido abaixo. Você pode digitar uma correção ou continuar."
                 buttons.append(("🔄 Continuar tarefa", ("continue_task", revision)))
@@ -272,8 +276,14 @@ async def show_history(update, context, tid, cursor=None, index=0, previous=None
     elif account_mode and not choose_account and not cursor and not receipt:
         active = uses_priority(service, update.effective_user.id, revision)
         buttons.append((PRIORITY_OFF if active else PRIORITY_ON, ("priority", revision, not active)))
-        if active:
-            title += "\n⚡ Prioridade automática"
+        from core.telegram_settings import global_account
+        if active and uses_priority(service, update.effective_user.id, revision, follow=True):
+            title += "\n🌐 Seguir global"
+        else:
+            if active:
+                title += "\n⚡ Prioridade automática"
+            if global_account(service.gate, update.effective_user.id, service.route.scope):
+                buttons.append(("🌐 Seguir global", ("follow_global", revision)))
     if not choose_account:
         buttons.append(ACCOUNTS)
     elif revision.availability != "available":
@@ -374,6 +384,7 @@ STATUS = {
     "checking": "🔎 Verificando a conversa e os processos do Codex. O pedido ainda não foi enviado.",
     "sending": "📤 Enviando ao Codex. Aguardando confirmação de recebimento.",
     "running": "O Codex está respondendo.",
+    "delivering": "Verificando o resultado e a entrega no destino original. Consulte /history.",
     "unknown": "Ainda não foi possível localizar o envio. Confira o PC antes de repetir.",
     "uncertain": "⏸ Interrupção sem resposta final. O recibo continua pendente. Confira /status antes de repetir o pedido.",
     "completed": "Resposta recebida. Use /atualizar para abrir o turno completo.",
@@ -415,12 +426,13 @@ async def show_status(update, context, tid):
             " · " + workspace_label(view.workspace_type))
         role = "Envio" if route else "Leitura"
         details = limit_card(limits, dates=False, compact=True) if limits else "⚪ Limites indisponíveis"
-        header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {instructions(STATUS[state])}\n\n"
+        note = service.outbox.delivery_note(scope, tid) if state == "none" else ""
+        header = (f"💬 {title[:70]}\n👤 {role} · {account}\n\n📨 {instructions(note or STATUS[state])}\n\n"
                   f"📊 Limites da conta\n{details}")
         if route:
             from bot.limit_cards import status_metrics
             header += "\n\n" + status_metrics(service, owner, scope, view, route.tag)
-            buttons.insert(0, ("🧠 Modelo e esforço", ("model",)))
+            buttons[:0] = [("🤖 Modelo", ("model",)), ("⚡ Esforço", ("effort",))]
         cached = context.bot_data.get("capacity")
         if cached and cached[:2] == (scope, service.project) and 0 <= time.monotonic()-cached[2] < 300:
             header += "\n\n" + cached[3] + " · última consulta"
@@ -485,7 +497,10 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                 if wait:
                     await asyncio.sleep(5)
                 wait = True
-                state, answer = await service.status(user_id, tid, client_id)
+                if delivery and delivery.view:
+                    state, answer = await service.status(user_id, tid, client_id, expected=delivery.view)
+                else:
+                    state, answer = await service.status(user_id, tid, client_id)
                 if state == "none":
                     return
                 if state in ("completed", "failed", "interrupted"):
@@ -496,7 +511,13 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                             meter = None
                         text, body = result_text(state, answer)
                         from bot.live_progress import receipt
+                        delivered = bool(delivery and delivery.view and body is not None)
+                        if delivered:
+                            from bot.reliable_delivery import publish
+                            await publish(service, user_id, delivery.view, client_id, answer, message=message)
                         report = delivery.report(used) if delivery else ""
+                        if delivered:
+                            await service.finish_metrics(user_id, meter)
                         if (delivery or meter) and body is None:
                             text, body = receipt(meter, result_heading(state, answer),
                                                  "\n".join(filter(None, (report, instructions(STATUS[state])))))
@@ -516,6 +537,8 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                                     await edit(message, end_text, body=end_body, gate=service.gate, owner=user_id)
                             except Exception:
                                 logger.warning("Não foi possível encerrar o painel ao vivo.")
+                            if delivered:
+                                return
                             security.policy.require()
                             if service.gate.paired_user_id() != user_id:
                                 return
@@ -535,10 +558,18 @@ async def receive_reply(service, user_id, tid, client_id, message, delivery=None
                         else:
                             await edit(message, text, gate=service.gate, owner=user_id, body=body)
                     return
-    except TimeoutError:
-        return  # /status pode ser consultado depois. Não repetir a escrita.
     except Exception as exc:
         logger.warning("Recebimento interrompido (%s)", type(exc).__name__)
+        if delivery and delivery.view:
+            try:
+                security.policy.require()
+                scope = scope_for(service.gate, user_id)
+                notice = service.outbox.delivery_note(scope, tid, client=client_id)
+                if not notice:
+                    notice = "⏳ Verificação pendente. Consulte /status antes de repetir."
+                await edit(message, instructions(notice), gate=service.gate, owner=user_id)
+            except Exception:
+                logger.info("Aviso de entrega disponível em /status.")
 
 
 async def prepare_draft(update, context, revision, draft, *, refresh=True, send=False):
@@ -675,9 +706,9 @@ async def dispatch(update, context):
             return await choose(update, context, *args)
         if action.startswith("topics") and "forum" in context.bot_data:
             return await context.bot_data["forum"].menu(update, context, action, *args)
-        if action == "model":
+        if action in ("model", "effort"):
             from bot.prompt_panel import selector
-            return await selector(context, user_id, action=args, update=update)
+            return await selector(context, user_id, action=args, update=update, effort="" if action == "effort" else None)
         if action == "changes":
             from pathlib import Path
             releases = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")[1:]
@@ -692,6 +723,10 @@ async def dispatch(update, context):
             return await show_home(update, context)
         if action == "alert_page":
             return await open_alert(update, context, panel, *args)
+        if action == "set_review":
+            from core.telegram_settings import set_private_reviews
+            set_private_reviews(service.gate, user_id, *args)
+            return await show_privacy(update, context)
         if action == "set_alert_previews":
             set_alert_previews(service.gate, user_id, *args)
             return await show_privacy(update, context, "alerts")
@@ -716,6 +751,12 @@ async def dispatch(update, context):
             if action == "active_status":
                 return await show_status(update, context, tid)
             return await show_history(update, context, tid)
+        if action == "reserve":
+            from bot.reserve_menu import menu as reserve_menu
+            return await reserve_menu(update, context, panel, *args)
+        if action == "reset_plan":
+            from bot.account_names import shared_deadline
+            return await shared_deadline(update, context, panel, *args)
         if action == "deadlines":
             return await show_aliases(update, context, panel, *args, deadlines=True)
         if action == "deadline":
@@ -733,6 +774,10 @@ async def dispatch(update, context):
         if action == "exclusive" and isinstance(service, AccountDesktop):
             from bot.exclusive import menu
             return await menu(update, context, *args)
+        if action in ("global_account", "follow_global") and isinstance(service, AccountDesktop):
+            from bot.conversation_accounts import global_menu, follow_setting
+            callback = global_menu if action == "global_account" else follow_setting
+            return await callback(update, context, panel, *args)
         if action == "priority" and isinstance(service, AccountDesktop):
             return await priority_setting(update, context, panel, *args)
         if action in ("switch", "switch_confirm") and isinstance(service, AccountDesktop):
@@ -842,7 +887,8 @@ async def dispatch(update, context):
 
                 track(context, send_selected(service, user_id, row, revision, draft.text, message,
                                              action == "send_reply", receive_reply, on_busy, context,
-                                             context.bot_data["interaction"], draft.delivery))
+                                             context.bot_data["interaction"],
+                                             replace(draft.delivery, confirmed=started, view=revision)))
                 return
             name = context.user_data.get("active_name")
             context.user_data.clear()
@@ -897,9 +943,10 @@ async def dispatch(update, context):
                                     parts[1].strip().lower() if len(parts) > 1 else None)
     if cmd == "/topics" and "forum" in context.bot_data:
         return await context.bot_data["forum"].menu(update, context)
-    if cmd == "/model":
+    if cmd in ("/model", "/effort"):
         from bot.prompt_panel import selector
-        return await selector(context, user_id, update=update)
+        return await selector(context, user_id, update=update,
+                              effort=(parts[1] if len(parts) > 1 else "") if cmd == "/effort" else None)
     if cmd == "/security":
         from core.project_access import indicator
         return await panel(update, context, security.policy.describe() + "\n\nProjeto · " +
@@ -910,6 +957,11 @@ async def dispatch(update, context):
     if cmd == "/resets":
         from bot.reset_panel import show
         return await show(update, context, panel)
+    if cmd == "/performance":
+        security.policy.require()
+        service = context.bot_data["desktop"]
+        scope = scope_for(service.gate, user_id)
+        return await panel(update, context, service.outbox.performance(scope), [HOME])
     if cmd == "/consumption":
         from bot.usage_charts import charts
         return await charts(update, context, panel)
@@ -999,7 +1051,7 @@ def build_desktop_application(token, desktop):
     app.bot_data["desktop"] = desktop
     sending = isinstance(desktop, AccountDesktop) and desktop.allow_input
     app.bot_data["private_commands"] = tuple(key for key in DESKTOP_COMMANDS
-                                              if sending or key not in ("cycles", "topics", "model", "watch", "unwatch", "release"))
+                                              if sending or key not in ("top3", "cycles", "topics", "model", "effort", "watch", "unwatch", "release"))
     app.bot_data["active_pin"] = ActivePin(app.bot, desktop)
     if sending:
         forum = app.bot_data["forum"] = Forum(app.bot, desktop)
@@ -1017,14 +1069,21 @@ def build_desktop_application(token, desktop):
         app.add_handler(CommandHandler(aliases("topics"), safe_dispatch))
     app.add_handler(TypeHandler(Update, authorize), group=-1)
     from bot.project_review import decide
-    app.add_handler(CallbackQueryHandler(decide, pattern=r"^review:[a-f0-9]{32}:(yes|no)$"))
+    app.add_handler(CallbackQueryHandler(decide, pattern=r"^review:[a-f0-9]{32}:(yes|no|next|renew)$"))
+    if sending:
+        from bot.desktop_usage import top_command
+        app.add_handler(CommandHandler(aliases("top3"), top_command))
     app.add_handler(CommandHandler(aliases("usage"), usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
     app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest|origin|migrate|ga):"))
-    regular = [key for key in DESKTOP_COMMANDS if key not in ("topics", "usage", "id", "lock")]
+    regular = [key for key in DESKTOP_COMMANDS if key not in ("topics", "usage", "top3", "id", "lock")]
     app.add_handler(CommandHandler(aliases("start", *regular), safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):
+        monitor = application.bot_data.pop("delivery_task", None)
+        if monitor:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
         history = application.bot_data.pop("history_task", None)
         if history:
             history.cancel()

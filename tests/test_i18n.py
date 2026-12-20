@@ -43,7 +43,7 @@ class Catalog(unittest.TestCase):
         self.assertFalse(set(GROUP_COMMANDS) & {"lock", "accounts", "language", "topics", "security"})
 
     def test_read_only_help_has_no_sending_instructions(self):
-        keys = tuple(k for k in DESKTOP_COMMANDS if k not in ("release", "watch", "unwatch", "model", "topics", "cycles"))
+        keys = tuple(k for k in DESKTOP_COMMANDS if k not in ("release", "watch", "unwatch", "model", "effort", "topics", "cycles"))
         for lang in LANGUAGES:
             text = help_text(keys, lang)
             self.assertNotRegex(text, r"/(release|liberar|topicos|topics|cycles|ciclos)|confirme|confirm")

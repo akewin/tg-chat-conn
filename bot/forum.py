@@ -385,7 +385,7 @@ class Forum:
             self.sessions[topic] = Topic(self, owner, group, topic, row)
         return self.sessions[topic]
 
-    def set_priority(self, owner, key, topic, version, enabled, *, saved=None, exhausted=False):
+    def set_priority(self, owner, key, topic, version, enabled, *, saved=None, exhausted=False, follow=False):
         """Alterar um único vínculo e invalidar painéis e confirmações da versão anterior."""
         row = self.binding(owner, key, topic, version)
         if row.get("desktop_mode"):
@@ -393,14 +393,20 @@ class Forum:
             raise DesktopError(instructions(FIXED))
         if self.desktop.exclusive(owner, row["saved"]["thread_id"]):
             raise DesktopError("🔒 A conta de uma conversa exclusiva não pode ser alterada.")
+        if saved is not None:
+            follow = row.get("follow_global", False)
         if (row.get("recovery") or (row.get("native_topic") and not self.desktop.isolated_topics) or self.group.get("migration")
                 or self.desktop.running or self.desktop.outbox.pending(row["saved"]["thread_id"])
                 or (saved is None and row.get("priority", False) == enabled
-                    and row.get("exhausted", False) == exhausted)
+                    and row.get("exhausted", False) == exhausted and row.get("follow_global", False) == follow)
                 or (saved is not None and (not enabled or not row.get("priority")
                     or any(saved[k] != row["saved"][k] for k in ("tree", "thread_id"))))):
             raise DesktopError("Vínculo alterado ou envio pendente. Confira /status.")
         updated = dict(row, version=secrets.token_hex(12), priority=enabled, exhausted=enabled and exhausted, saved=saved or row["saved"])
+        if enabled and follow:
+            updated["follow_global"] = True
+        else:
+            updated.pop("follow_global", None)
         self.save(owner, dict(self.group, topics={**self.group["topics"], str(topic): updated}))
         return self.session(owner, self.group, topic)
 
@@ -438,7 +444,20 @@ class Forum:
             if proof != expected or marker != recovery:
                 raise DesktopError(instructions(STALE))
         else:
-            view, name, _, _ = await service.history(owner, expected["thread_id"], structured=True)
+            from bot.topic_sync import occupied
+            marker = getattr(context, "reservation", None)
+            tid = expected["thread_id"]
+            if created_here and not group.get("plain") and (marker or await asyncio.to_thread(occupied, tid)):
+                from bot.topic_import import conflict, excluded
+                from bot.topic_recovery import metadata
+                if exclusive or tid in excluded(group) or conflict(group, title_hash(title)):
+                    raise DesktopError(instructions(STALE))
+                proof, name, updated, recovery = await metadata(self, owner, service, tid)
+                if proof != expected or (marker and marker != recovery):
+                    raise DesktopError(instructions(STALE))
+                view = updated.user_data["link"]
+            else:
+                view, name, _, _ = await service.history(owner, expected["thread_id"], structured=True)
         if (title_forum(name) != title or snapshot(service, owner, self.scope, view) != expected):
             raise DesktopError(instructions(STALE))
         topics = group["topics"]
@@ -495,7 +514,8 @@ class Forum:
                 row["original_icon"] = topic_icons.original(created)
             elif topic in self.topic_icons:
                 row["original_icon"] = self.topic_icons[topic]
-            for field in ("indicator", "custom_name", "original_icon", "applied_icon", "icon_uncertain"):
+            for field in ("indicator", "custom_name", "original_icon", "applied_icon", "icon_uncertain",
+                          "manual_closed", "synced_closed", "missing_notice"):
                 if old and field in old:
                     row[field] = old[field]
             if not created_here and actual and not (old or {}).get("title_hash"):
@@ -628,6 +648,9 @@ class Forum:
         if action.startswith("topics_setup") or action.startswith("topics_import"):
             from bot.topic_manage import manage
             return await manage(self, update, context, action, *args)
+        if action.startswith("topics_life_"):
+            from bot.topic_lifecycle import review
+            return await review(self, update, context, action, *args)
         if action.startswith("topics_pick"):
             from bot.topic_picker import picker
             return await picker(self, update, context, action, *args)
@@ -878,7 +901,9 @@ class Forum:
                 buttons.append(("👤 Atualizar conta",
                                 ("topics_preview", key, topic, row["version"])))
             account = labels.get(saved["account"], "Revogada")
-            if row.get("priority"):
+            if row.get("follow_global"):
+                account += " · 🌐 Global"
+            elif row.get("priority"):
                 account += " · 🔄 Ao esgotar" if row.get("exhausted") else " · ⚡ Prioridade automática"
             lines.append("👤 " + account)
             if not plain and name and title_forum(name) != label:
@@ -900,7 +925,8 @@ class Forum:
             if plain:
                 buttons.insert(0, ("🔗 Vincular conversa ao grupo", ("topics_preview", key, None, None)))
         if action == "topics_new" and not plain:
-            options = [("🔎 Buscar conversa", ("topics_pick_search", key))]
+            options = [("🔎 Buscar conversa", ("topics_pick_search", key)),
+                       ("🔍 Conversas não vinculadas", ("topics_pick_missing", key))]
             if tid and not found:
                 options.insert(0, ("➕ Criar tópico da conversa", ("topics_preview", key, None, None)))
             return await panel(update, context, lines[0] + "\n\n➕ Novo tópico\n"
@@ -953,6 +979,9 @@ class Forum:
             return
         if query and (not message.from_user or message.from_user.id != self.bot.id):
             return
+        if query and group and isinstance(query.data, str) and query.data.startswith("review:"):
+            from bot.project_review import decide
+            return await decide(update, context)
         if not query and message.date.timestamp() <= context.bot_data.get("ready_at", 0):
             return
         topic = message.message_thread_id if message.is_topic_message else None
@@ -975,14 +1004,22 @@ class Forum:
                 self.remember_name(owner, topic or message.message_id, created.name)
                 from bot.topic_origin import incoming
                 return await incoming(self, owner, topic or message.message_id, created.name)
-            if edited or getattr(message, "forum_topic_closed", None):
+            closed = getattr(message, "forum_topic_closed", None)
+            reopened = getattr(message, "forum_topic_reopened", None)
+            if (closed or reopened) and str(topic) in group["topics"]:
+                row = group["topics"][str(topic)]
+                updated = dict(row, manual_closed=bool(closed), synced_closed=False)
+                self.save(owner, dict(group, topics={**group["topics"], str(topic): updated}))
+                return
+            if edited or closed:
                 self.offers.pop(topic, None)
                 return
         if not query and not message.text:
             return
         command = (message.text or "").strip().lower()
         if not query and command.startswith("/"):
-            command = canonical(command, self.bot.username)
+            head = canonical(command.split()[0], self.bot.username)
+            command = head if head == "/effort" else canonical(command, self.bot.username)
             if command == "/link":
                 self.offers.pop(topic, None)
                 return await self.request_link(owner, chat, topic if topic and topic > 1 else None)
@@ -1008,7 +1045,7 @@ class Forum:
                 return sent
             await self.check(owner, group["key"])
             return await self.bot.send_message(text=help_message, protect_content=self.protect(owner), **options, **styled(help_message))
-        if group and command in ("/account", "/usage", "/model", "/mode", "/release", "/watch", "/unwatch") and str(1 if group.get("plain") else topic) not in group["topics"]:
+        if group and command in ("/account", "/usage", "/model", "/effort", "/mode", "/release", "/watch", "/unwatch") and str(1 if group.get("plain") else topic) not in group["topics"]:
             await self.check(owner, group["key"])
             return await self.private(owner, f"Abra uma conversa vinculada ou use {command_ref('topics')} para configurar o grupo.")
         if group and (bool(topic and topic > 1) == group.get("plain", False)):

@@ -33,6 +33,7 @@ def preference(gate, owner, scope):
 
 
 _COMMON = {
+    "effort": ("⚡ Alterar esforço sem trocar o modelo", "⚡ Change reasoning effort only"),
     "model": ("🧠 Modelo e esforço da conversa", "🧠 Conversation model and reasoning effort"),
     "watch": ("🔔 Avisar quando a conversa ficar livre", "🔔 Notify me when this chat becomes available"),
     "unwatch": ("🔕 Parar de acompanhar esta conversa", "🔕 Stop watching this chat"),
@@ -40,6 +41,7 @@ _COMMON = {
     "refresh": ("🔄 Atualizar conversa e disponibilidade", "🔄 Refresh the chat and availability"),
     "history": ("💬 Consultar histórico", "💬 View chat history"),
     "status": ("📊 Conversa, envio e limites da conta", "📊 Chat, request status and account limits"),
+    "top3": ("🏆 Contas recomendadas para o projeto", "🏆 Recommended project accounts"),
     "usage": ("📊 Limites, renovações e resets", "📊 Usage limits, renewals and resets"),
     "accounts": ("👤 Gerenciar contas", "👤 Manage accounts"),
     "chats": ("💬 Escolher uma conversa", "💬 Choose a chat"),
@@ -50,6 +52,7 @@ _COMMON = {
     "start": ("🏠 Abrir o menu inicial", "🏠 Open the main menu"),
     "menu": ("🏠 Menu principal", "🏠 Main menu"),
     "topics": ("🗂 Grupos privados e tópicos", "🗂 Private groups and topics"),
+    "performance": ("⏱ Desempenho e entregas em 24h", "⏱ Performance and deliveries in 24h"),
     "consumption": ("📈 Histórico de tokens e gráficos", "📈 Token history and charts"),
     "cycles": ("⏱️ Ciclos automáticos de 5h", "⏱️ Automatic 5-hour cycles"),
     "resets": ("🔄 Histórico e avisos de resets", "🔄 Reset history and alerts"),
@@ -72,11 +75,11 @@ _COMMON = {
     "cd": ("📂 Trocar pasta", "📂 Change folder"),
     "bankedreset": ("🎟 Consultar ou usar uma renovação guardada", "🎟 View or use a banked reset"),
 }
-DESKTOP_COMMANDS = ("menu", "chats", "accounts", "topics", "model", "status", "refresh", "history",
-                    "usage", "consumption", "resets", "cycles", "watch", "unwatch", "release", "security",
+DESKTOP_COMMANDS = ("menu", "chats", "accounts", "topics", "model", "effort", "status", "refresh", "history",
+                    "usage", "top3", "consumption", "performance", "resets", "cycles", "watch", "unwatch", "release", "security",
                     "language", "help", "id", "lock")
 GROUP_COMMANDS = ("mode", "watch", "unwatch", "release", "refresh", "history", "status",
-                  "model", "usage", "account", "link", "help")
+                  "model", "effort", "usage", "account", "link", "help")
 ISOLATED_COMMANDS = ("start", "draft", "send", "voice", "new", "resume", "chats", "stop", "active",
                      "model", "queue", "steer", "accounts", "login", "cancel_login", "projects",
                      "cd", "usage", "bankedreset", "language", "help", "id", "lock")

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from core.token_history import UNKNOWN, collect
+from core.reset_history import probable_weekly_reset
 
 MODES = ("Modelo", "Esforço", "Modelo + esforço", "Semanas", "Chats", "Contas", "Horários", "Cotas", "Ciclos", "Capacidade", "Metas", "Prompts", "Resets · 90 dias", "Evolução do saldo")
 COLORS = ("#1266ba", "#00937f", "#8857cf", "#dc7532", "#c14375", "#428ba1", "#67778a")
@@ -39,16 +40,16 @@ def weeks(rows, now):
     return result
 
 
-def daily_capacity(history, tags, dates, now):
+def daily_capacity(history, tags, dates, now, held=None):
     # A mesma conta só contribui uma vez por dia. Não preencher lacunas com zeros.
     daily = defaultdict(dict)
     for tag in tags:
         for stamp, week, _, five in history.get(tag, ()):
             day = now.fromtimestamp(stamp).date()
             if stamp <= now.timestamp() and day in dates and None not in (week, five):
-                daily[day][tag] = max((stamp, five, week), daily[day].get(tag, ()))
+                daily[day][tag] = max((stamp, five, week, (held or {}).get(tag, {}).get(str(stamp), 0)), daily[day].get(tag, ()))
     return [(len(daily[d]), *(sum(v[i] for v in daily[d].values()) / len(daily[d])
-                              if daily[d] else None for i in (1, 2))) for d in dates]
+                              if daily[d] else None for i in ((1, 2, 3) if held is not None else (1, 2)))) for d in dates]
 
 
 def render(data, mode=0, account="all", days=14):
@@ -76,7 +77,10 @@ def render(data, mode=0, account="all", days=14):
         rows = [r for r in rows if r[0].date() >= start]
     name = "Todas as contas" if account == "all" else labels.get(account, UNKNOWN)
     total, inputs, cached, outputs, reasoning = [sum(r[i] for r in rows) for i in range(5, 10)]
-    image = Image.new("RGB", (1200, 1150), "#f0f5fa")
+    cycles = [event for tag, log in data.get("cycles", {}).items() if account in ("all", tag)
+              for event in log if start <= datetime.fromtimestamp(event["at"]).date() <= now.date()]
+    show_cycles = mode < 7 and bool(cycles)
+    image = Image.new("RGB", (1200, 1200 if show_cycles else 1150), "#f0f5fa")
     pen = ImageDraw.Draw(image)
 
     def text(x, y, value, size=25, color=INK, bold=False, width=1100, anchor="lm"):
@@ -277,7 +281,7 @@ def render(data, mode=0, account="all", days=14):
     if mode == 9:
         dates = [start + timedelta(days=i) for i in range(days)]
         tags = [tag for tag in labels if account in ("all", tag)]
-        readings = daily_capacity(data["history"], tags, dates, now)
+        readings = daily_capacity(data["history"], tags, dates, now, data.get("held", {}))
         for i, (label, color) in enumerate((("5 horas", TEAL), ("Semanal", BLUE))):
             top = 198 + i*408
             box(36, top, 1128, 385, "white", 22)
@@ -294,6 +298,9 @@ def render(data, mode=0, account="all", days=14):
                 if value is not None:
                     height = max(2, value*1.85)
                     box(x-21, top+288-height, 42, height, color, 4)
+                    if i == 1 and reading[3]:
+                        frozen = min(height, max(2, reading[3] * 1.85))
+                        box(x-21, top+288-frozen, 42, frozen, "#8544b9", 1)
                     text(x, top+270-height, round(value), 20, color, True, anchor="mm")
                 else:
                     text(x, top+264, "—", 22, NOTE, anchor="mm")
@@ -301,7 +308,7 @@ def render(data, mode=0, account="all", days=14):
                 text(x, top+350, f"{reading[0]}/{len(tags)}", 17, NOTE, anchor="mm")
         text(48, 1040, "Cobertura abaixo do dia · contas com leitura completa / contas do filtro", 24, INK, True)
         text(48, 1082, "Última leitura completa de cada conta no dia. Os saldos incluem uso fora do projeto.", 22, NOTE)
-        text(48, 1120, "Pesos iguais   ·   Traço indica ausência de leitura   ·   Hoje em andamento", 22, NOTE)
+        text(48, 1120, "Roxo · reserva semanal observada   /   Traço · sem leitura   /   Hoje em andamento", 22, NOTE)
         output = BytesIO()
         image.save(output, format="PNG")
         return output.getvalue()
@@ -365,11 +372,11 @@ def render(data, mode=0, account="all", days=14):
                         box(x-width*.34, min(y, 899), width*.68, max(2, h), COLORS[j])
         if mode < 3 and total:
             marks = {(stamp.date()-start).days for stamp, _, e in events
-                     if any(a>b for a,b in zip(e["after"][:2], e["before"][:2]))}
+                     if probable_weekly_reset(e)}
             for i in marks:
                 box(195+width*(i+.5)-6, 962, 12, 12, COLORS[3], 6)
             if marks:
-                text(1124, 992, "Ponto laranja · dia com recarga", 19, NOTE, anchor="rm")
+                text(1124, 992, "Ponto laranja · provável reset semanal antecipado", 19, NOTE, anchor="rm")
     elif mode == 5:
         groups = defaultdict(Counter)
         for row in rows:
@@ -490,6 +497,10 @@ def render(data, mode=0, account="all", days=14):
     if mode < 7:
         text(50, 1120, f"Confirmada · {number(total-missing-estimated)}    Estimada · {number(estimated)}    "
              f"Desconhecida · {number(missing)}", 21, NOTE, width=1100)
+    if show_cycles:
+        measured = [e["tokens"] for e in cycles if e.get("tokens") is not None]
+        text(50, 1163, f"Ciclos de 5h das contas · {number(sum(measured))} tokens fora do total do projeto"
+             f" · {len(measured)}/{len(cycles)} medidos", 22, INK, True)
     output = BytesIO()
     image.save(output, format="PNG")
     return output.getvalue()

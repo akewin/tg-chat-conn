@@ -80,7 +80,7 @@ def _card(block, row, badges, detailed):
         access = origin
     if not status:
         return "\n".join(filter(None, ["⚪ " + name, access, error.removeprefix("⚪ ")]))
-    full = limit_card(status, now)
+    full = limit_card(status, now, show_pace=detailed)
     state, _, rest = full.partition("\n")
     icon, _, label = state.partition(" ")
     lines = [icon + " " + name, badges.get(tag), access]
@@ -124,6 +124,37 @@ async def show_login_options(update, context, panel, scope):
                 "O cadastro libera apenas a consulta de limites." + hint, buttons + [ACCOUNTS, HOME])
 
 
+async def top_command(update, context):
+    await usage_command(update, context, mode="top3")
+
+
+def recommendations(routes, samples, now, excluded=None):
+    from core.account_desktop import AccountDesktop
+    from core.limit_display import renewal
+    limits = {tag: s for tag, (stamp, s) in samples.items()
+              if tag != excluded and s and not s.frozen and 0 <= now - stamp <= 330
+              and all(not end or end > now for end in s.resets)}
+    picks = AccountDesktop.ranked_alternatives(routes, None, limits)[:3]
+    lines = []
+    for i, row in enumerate(picks, 1):
+        s = limits[row.tag]
+        short, week = s.remaining[:2]
+        target = s.target or s.resets[1]
+        if s.overdue:
+            reason = "prazo vencido"
+        elif s.expiry and now < s.expiry <= now + 48 * 3600:
+            reason = "reset bancado expira " + renewal(s.expiry, now).split(" (")[0]
+        elif target and target > now:
+            label = "prazo" if s.target and s.target != s.resets[1] else "renova"
+            reason = label + " " + renewal(target, now).split(" (")[0]
+        else:
+            reason = f"{short:g}% nas 5h"
+        lines.append(f"{i}. {row.title} · {week:g}% · {reason}")
+    if not lines:
+        return "⚪ Nenhuma conta elegível confirmada. Consulte /limites."
+    return "🏆 Recomendadas · saldo semanal\n" + "\n".join(lines)
+
+
 async def show_usage(message, data, owner, scope, *, destination=None, context=None, mode=None):
     data.pop("account_display", None)
     service = data["desktop"]
@@ -154,11 +185,17 @@ async def show_usage(message, data, owner, scope, *, destination=None, context=N
         priority = ordering(data, scope)
         target = pin_target(context, owner) if context else None
         started = time.monotonic()
-        detailed = usage_detailed(gate, owner, scope, mode)
+        detailed = False if mode == "top3" else usage_detailed(gate, owner, scope, mode)
         balances, overview, rows = {}, {}, []
         blocks = await collect_usage(gate, owner, scope, desktop=service.connector, project_ref=project,
                                      nicknames=names(gate, owner), priority=priority, balances=balances, overview_data=overview,
                                      report_rows=rows)
+        if mode == "top3":
+            verify_scope(gate, owner, scope)
+            samples = {tag: (stamp, status) for tag, status, stamp in rows}
+            text = recommendations(service.routes(owner), samples, time.time())
+            await respond(message, gate, owner, text, back)
+            return
         if overview:
             data["capacity"] = (scope, service.project, time.monotonic(), overview["compact"])
         else:

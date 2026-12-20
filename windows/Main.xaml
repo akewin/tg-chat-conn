@@ -150,6 +150,38 @@
                     </WrapPanel>
                   </StackPanel></Border>
                   <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock FontWeight="SemiBold" Text="Reserva semanal"/>
+                    <TextBlock Name="ReserveInfo" TextWrapping="Wrap" Margin="0,6" Foreground="#126961"/>
+                    <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="#475970" Text="Teto de 1 a 15%. O saldo protegido diminui conforme o tempo útil e o ritmo de consumo. Use 0 para excluir uma conta."/>
+                    <WrapPanel Margin="0,8,0,0">
+                      <TextBox Name="ReservePercent" Width="54" Padding="7" MaxLength="2" Text="3" ToolTip="Percentual máximo da semana"/>
+                      <Button Name="ReserveDefault" Content="Salvar padrão"/>
+                      <Button Name="ReserveToggle" Content="Ativar ou desativar"/>
+                    </WrapPanel>
+                    <TextBlock Name="ReserveAccount" TextWrapping="Wrap" Margin="0,8,0,4"/>
+                    <WrapPanel>
+                      <Button Name="ReserveIndividual" Content="Aplicar % à conta"/>
+                      <Button Name="ReserveInherit" Content="Usar padrão"/>
+                      <Button Name="ReserveRelease" Content="Liberar neste ciclo"/>
+                    </WrapPanel>
+                  </StackPanel></Border>
+                  <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock FontWeight="SemiBold" Text="Reset geral · todas as contas"/>
+                    <TextBlock Name="ForecastInfo" TextWrapping="Wrap" Margin="0,5" Foreground="#126961"/>
+                    <TextBlock FontSize="12" Foreground="#475970" TextWrapping="Wrap" Text="Horário local, UTC, PST, PDT ou PT. Ex.: amanhã às 16h PT. Cole o aviso e revise a conversão."/>
+                    <WrapPanel Margin="0,6,0,0">
+                      <TextBox Name="ForecastTime" Width="232" Padding="7" MaxLength="4096" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="94" VerticalScrollBarVisibility="Auto" Margin="0,0,8,6"/>
+                      <ComboBox Name="ForecastMargin" SelectedIndex="0" Padding="7" Width="136" Margin="0,0,8,6">
+                        <ComboBoxItem Content="Sem margem"/>
+                        <ComboBoxItem Content="30 min antes"/>
+                        <ComboBoxItem Content="1 hora antes"/>
+                        <ComboBoxItem Content="2 horas antes"/>
+                      </ComboBox>
+                      <Button Name="SaveForecast" Content="Revisar horário"/>
+                      <Button Name="ClearForecast" Content="Remover"/>
+                    </WrapPanel>
+                  </StackPanel></Border>
+                  <Border Style="{StaticResource Card}"><StackPanel>
                     <TextBlock FontWeight="SemiBold" Text="Prazo de consumo da conta selecionada"/>
                     <DockPanel Margin="0,7,0,4">
                       <ComboBox Name="DeadlineMode" DockPanel.Dock="Left" Padding="7" Width="165">
@@ -336,6 +368,12 @@
           </StackPanel>
           <StackPanel Name="Charts">
             <TextBlock Style="{StaticResource Heading}" Text="Consumo"/>
+            <Expander Header="Desempenho dos envios · 24 horas" Margin="0,0,0,12">
+              <StackPanel Margin="12,8">
+                <TextBlock Name="DeliveryStats" TextWrapping="Wrap" Text="Consulte os tempos de preparação, execução e entrega pelo Telegram."/>
+                <Button Name="DeliveryRefresh" Content="Consultar desempenho" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+              </StackPanel>
+            </Expander>
             <Border Style="{StaticResource Card}" Background="#E5F6F3"><StackPanel>
               <TextBlock Text="PROMPT  ·  TELEGRAM" FontWeight="Bold" Foreground="#00695F"/>
               <TextBlock Name="PromptLive" Text="Aguardando um envio pelo bot." Margin="0,8,0,0" TextWrapping="Wrap" LineHeight="21"/>
@@ -396,9 +434,11 @@
                 <ComboBox Name="ProjectMode" Padding="8" Margin="0,0,0,8">
                   <ComboBoxItem Content="Conversa · somente texto"/>
                   <ComboBoxItem Content="Análise · listar, pesquisar e ler código"/>
-                  <ComboBoxItem Content="Desenvolvimento · editar e solicitar comandos"/>
+                  <ComboBoxItem Content="Desenvolvimento · comandos aprovados no PC"/>
+                  <ComboBoxItem Content="Desenvolvimento remoto · aprovar pelo Telegram"/>
                 </ComboBox>
-                <TextBlock Style="{StaticResource Note}" Text="Vale para todas as contas autorizadas nesta pasta, inclusive nos grupos. Edições exigem aprovação no privado. Testes, builds e commits exigem confirmação no PC."/>
+                <TextBlock Style="{StaticResource Note}" Text="Vale para todas as contas autorizadas nesta pasta, inclusive nos grupos. No modo remoto, aprove cada ação no tópico ou privado. No nível Restrito, comandos exigem o PC."/>
+                <CheckBox Name="PostgresTests" Margin="0,0,0,10" Content="Permitir testes .NET com PostgreSQL local descartável"/>
                 <Button Name="SaveMode" Style="{StaticResource Primary}" Content="Aplicar ao projeto" HorizontalAlignment="Left"/>
               </StackPanel>
             </Border>

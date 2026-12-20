@@ -247,6 +247,8 @@ class TopicStatus:
                     and not row.get("indicator")):
                 continue
             symbol = await self.symbol(forum, topic, row, tag, monitor) if enabled and tag else ""
+            if row.get("synced_closed") and enabled and tag:
+                symbol = "📦"
             prefix = symbol if active_style == "title" else ""
             if prefix and base and len((prefix + " " + base).encode("utf-16-le")) > 256:
                 prefix = ""

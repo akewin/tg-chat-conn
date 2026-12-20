@@ -20,6 +20,8 @@ namespace Telecode {
         public string name { get; set; }
         public string refId { get; set; }
         public string mode { get; set; }
+        public string reserveInfo { get; set; }
+        public string reserveEnd { get; set; }
         public string deadline { get; set; }
         public string kind { get; set; }
         public string label { get; set; }
@@ -27,7 +29,19 @@ namespace Telecode {
         public bool granted { get; set; }
         public string Title { get { return name + " · " + kind + (archived ? " · Arquivada" : ""); } }
     }
+    public sealed class PaceData {
+        public int? position { get; set; }
+        public string color { get; set; }
+        public string label { get; set; }
+        public int windowLines { get; set; }
+        public string warning { get; set; }
+    }
     public sealed class PanelData {
+        public string reserveInfo { get; set; }
+        public bool reserveOn { get; set; }
+        public int reservePercent { get; set; }
+        public string forecast { get; set; }
+        public bool hasForecast { get; set; }
         public string cycleHours { get; set; }
         public bool cycleManual { get; set; }
         public bool cycleEnabled { get; set; }
@@ -63,6 +77,7 @@ namespace Telecode {
         public Choice[] chats { get; set; }
         public int[] ranking { get; set; }
         public string[] limits { get; set; }
+        public PaceData[] paces { get; set; }
     }
     sealed partial class Shell {
         PanelData panel;
@@ -93,6 +108,7 @@ namespace Telecode {
         async Task<PanelData> Admin(string op, string value = "", Choice account = null, Choice chat = null, string modelQuery = null) {
 #if TEST
             await Task.CompletedTask;
+            if (op == "performance") return new PanelData { summary="Tempos · mediana e P95" };
             if (op == "chats") return new PanelData { chats = new [] {
                 new Choice { id="one", name="Melhorias de desempenho" }, new Choice { id="two", name="Expedição" }
             }};
@@ -112,7 +128,8 @@ namespace Telecode {
                 groups=new []{new Choice{id="-1001234567890", name="Projeto Exemplo"},new Choice{id="new",name="＋ Vincular outro grupo"}}, revision="demo",
                 threshold=20, summary="📊 Capacidade geral\nLeituras · 2/2  ·  Usáveis no projeto · 1\n🟩 Usável agora  🟨 Bloqueado  ⬜ Consumido\n\n⏳ 5h · 65% livre · 35% consumido\n🟩🟩\n40% usável · 25% bloqueado\n\n📆 Semanal · 70% livre · 30% consumido\n🟩🟩\n45% usável · 25% bloqueado\n\n🎯 Metas de consumo semanal\npp = pontos percentuais · soma das cotas\nTodas · 2/2 com tempo útil\n3 pp/h · 72 pp/dia equivalentes\nPróximas 24h · 72 pp\nReal · 2 de 3 pp/h · 2/2 medidas\nSobra prevista nos prazos · 14 pp",
                 bars=new [] {new double[]{40,25,35},new double[]{45,25,30}},
-                ranking=new [] {0,1}, limits=new []{"🟢 Disponível\n5h · 80% disponível · renova em 3h (15/12 09:00)\n▰▰▰▰▰▰▰▰▱▱\nSemanal · 90% disponível · renova em 3d (18/12 06:00)\n▰▰▰▰▰▰▰▰▰▱\nResets bancados · 0\n🎯 Prazo de consumo em 2d (17/12 06:00)\n📈 Ritmo observado · 36h para 100%","Limites indisponíveis"} };
+                paces=new [] { new PaceData { windowLines=5, position=3, color="yellow", label="0,75× · +16h" }, null },
+                ranking=new [] {0,1}, limits=new []{"🟢 Disponível\n5h · 80% disponível · renova em 3h (15/12 09:00)\n▰▰▰▰▰▰▰▰▱▱\nSemanal · 90% disponível · renova em 3d (18/12 06:00)\n▰▰▰▰▰▰▰▰▰▱\nResets bancados · 0\n🎯 Prazo de consumo em 2d (17/12 06:00)\n📈 Ritmo observado · 71,1h para 100%","Limites indisponíveis"} };
 #else
             var options = new { group=groupId,
                 reverse=op=="sync" ? new []{"assist","auto","manual"}[ListBoxFor("ReverseMode").SelectedIndex] : null, query=op=="chats" ? (modelQuery ?? Input("ChatQuery")) : "",
@@ -144,6 +161,12 @@ namespace Telecode {
                 Label("Counts").Text = "Ativas · " + panel.rows.Length + "      Com envio · " +
                     panel.rows.Count(x=>x.granted) + "      Arquivadas · " + (all.Length-panel.rows.Length);
                 Fill("AccountList",all);
+                Label("ReserveInfo").Text = panel.reserveInfo;
+                Btn("ReserveToggle").Content = panel.reserveOn ? "Desativar reserva" : "Ativar reserva";
+                Find<TextBox>("ReservePercent").Text = (panel.reservePercent > 0 ? panel.reservePercent : 3).ToString();
+                Label("ForecastInfo").Text = panel.forecast ?? "Sem previsão ativa";
+                Btn("ClearForecast").IsEnabled = panel.hasForecast;
+                Find<TextBox>("ForecastTime").Clear();
                 var hours = panel.cycleHours.Split(' ');
                 Find<TextBox>("CycleStart").Text = hours[0];
                 Find<TextBox>("CycleEnd").Text = hours[1];
@@ -233,6 +256,9 @@ namespace Telecode {
             Label("Details").Text = row == null ? "Conecte uma conta abaixo." : row.label + "   ·   " +
                 (row.archived ? "Arquivada · consultas e envio suspensos" : !ok ? "Servidor do Desktop" : row.active ? "Selecionada no privado" : row.granted ? "Envio autorizado" : "Somente limites");
             Find<TextBox>("Alias").Text = ok && !row.name.StartsWith("Conta ") ? row.name : "";
+            Label("ReserveAccount").Text = row == null ? "Escolha uma conta" : row.Title + " · " + row.reserveInfo;
+            Btn("ReserveIndividual").IsEnabled = Btn("ReserveInherit").IsEnabled = row != null && !row.archived;
+            Btn("ReserveRelease").IsEnabled = row != null && !row.archived && !String.IsNullOrEmpty(row.reserveEnd);
             var mode = ListBoxFor("DeadlineMode");
             mode.SelectedIndex = row == null ? 0 : row.mode == "fixed" ? 1 : row.mode == "lead" ? 2 : 0;
             Find<TextBox>("Deadline").Text = row == null ? "" : row.deadline ?? "";
@@ -246,8 +272,9 @@ namespace Telecode {
         internal static DockPanel QuotaLine(string line) {
             // O WPF pode desenhar emojis em preto. Use o marcador do painel como chave.
             var color = Colors.SlateGray;
-            foreach (var marker in new [] { "🟢", "🟠", "🔴", "⚪" }) {
+            foreach (var marker in new [] { "🟢", "🟠", "🔴", "⚪", "❄️" }) {
                 if (!line.StartsWith(marker, StringComparison.Ordinal)) continue;
+                if (marker == "❄️") color = Colors.SteelBlue;
                 if (marker == "🟢") color = Color.FromRgb(0, 145, 97);
                 if (marker == "🟠") color = Color.FromRgb(224, 112, 0);
                 if (marker == "🔴") color = Color.FromRgb(210, 47, 66);
@@ -260,6 +287,63 @@ namespace Telecode {
             row.Children.Add(new TextBlock { Text=line, TextWrapping=TextWrapping.Wrap,
                 FontWeight=FontWeights.SemiBold, Foreground=Brushes.DarkSlateGray });
             return row;
+        }
+        internal static Border PaceLine(PaceData pace) {
+            var color = pace.color == "green" ? Color.FromRgb(0,139,104) :
+                        pace.color == "yellow" ? Color.FromRgb(223,164,12) :
+                        pace.color == "orange" ? Color.FromRgb(228,107,15) :
+                        pace.color == "red" ? Color.FromRgb(205,48,66) : Colors.SlateGray;
+            var ink = new SolidColorBrush(color);
+            var row = new WrapPanel();
+            row.Children.Add(new TextBlock { Text="Ritmo semanal", Foreground=Brushes.DarkSlateGray,
+                FontWeight=FontWeights.SemiBold, Margin=new Thickness(0,0,14,0), VerticalAlignment=VerticalAlignment.Center });
+            if (pace.position.HasValue) {
+                var scale = new Grid { Width=144, Height=22, Margin=new Thickness(0,0,14,0) };
+                scale.Children.Add(new Border { Height=3, Margin=new Thickness(8,0,8,0),
+                    Background=Brushes.LightSteelBlue, CornerRadius=new CornerRadius(2) });
+                for (int tick=0; tick<9; tick++) {
+                    scale.ColumnDefinitions.Add(new ColumnDefinition());
+                    var mark = new Border { Width=2, Height=tick==4 ? 18 : 8,
+                        Background=tick==4 ? Brushes.DarkSlateGray : Brushes.LightSteelBlue };
+                    Grid.SetColumn(mark, tick);
+                    scale.Children.Add(mark);
+                }
+                Grid.SetColumnSpan(scale.Children[0], 9);
+                var dot = new System.Windows.Shapes.Ellipse { Width=15, Height=15, Fill=ink,
+                    Stroke=Brushes.White, StrokeThickness=2 };
+                Grid.SetColumn(dot, pace.position.Value);
+                scale.Children.Add(dot);
+                row.Children.Add(scale);
+            } else {
+                row.Children.Add(new System.Windows.Shapes.Ellipse { Width=10, Height=10, Fill=ink,
+                    VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(0,0,6,0) });
+            }
+            row.Children.Add(new TextBlock { Text=pace.label, FontWeight=FontWeights.SemiBold,
+                Foreground=Brushes.MidnightBlue, VerticalAlignment=VerticalAlignment.Center, TextWrapping=TextWrapping.Wrap });
+            return new Border { Child=row, CornerRadius=new CornerRadius(6), Padding=new Thickness(10,6,10,6),
+                Margin=new Thickness(0,8,0,8), Background=new SolidColorBrush(Color.FromRgb(239,245,251)),
+                ToolTip="O centro marca a meta (1×) até o prazo da conta ou a renovação semanal.\n" +
+                        "+ indica tempo extra necessário. − indica quanto antes o saldo pode acabar." };
+        }
+        internal static StackPanel AccountLimits(string title, string text, PaceData pace) {
+            var body = new StackPanel();
+            body.Children.Add(new TextBlock { Text=title, FontSize=16, FontWeight=FontWeights.SemiBold });
+            var lines = text.Split('\n');
+            body.Children.Add(QuotaLine(lines[0].TrimEnd()));
+            int split = pace == null ? lines.Length : pace.windowLines;
+            if (split > 1)
+                body.Children.Add(new TextBlock { Text=String.Join("\n",lines.Skip(1).Take(split-1)),
+                    TextWrapping=TextWrapping.Wrap, Foreground=Brushes.DarkSlateGray });
+            if (pace != null) {
+                body.Children.Add(PaceLine(pace));
+                if (!String.IsNullOrEmpty(pace.warning))
+                    body.Children.Add(new TextBlock { Text=pace.warning, TextWrapping=TextWrapping.Wrap,
+                        Foreground=Brushes.Firebrick, FontWeight=FontWeights.SemiBold });
+                if (split < lines.Length)
+                    body.Children.Add(new TextBlock { Text=String.Join("\n",lines.Skip(split)),
+                        TextWrapping=TextWrapping.Wrap, Foreground=Brushes.DarkSlateGray });
+            }
+            return body;
         }
         async Task Limits() {
             var rows = Find<StackPanel>("QuotaRows");
@@ -310,13 +394,7 @@ namespace Telecode {
                 rows.Children.Add(new Border { Style=(Style)window.FindResource("Card"), Child=card });
             }
             foreach (int i in result.ranking) {
-                var body = new StackPanel();
-                body.Children.Add(new TextBlock { Text=panel.rows[i].Title, FontSize=16, FontWeight=FontWeights.SemiBold });
-                var lines = result.limits[i].Split(new [] {'\n'}, 2);
-                body.Children.Add(QuotaLine(lines[0].TrimEnd()));
-                if (lines.Length > 1)
-                    body.Children.Add(new TextBlock { Text=lines[1], TextWrapping=TextWrapping.Wrap,
-                        Foreground=Brushes.DarkSlateGray });
+                var body = AccountLimits(panel.rows[i].Title, result.limits[i], result.paces[i]);
                 rows.Children.Add(new Border { Style=(Style)window.FindResource("Card"), Child=body });
             }
             Label("QuotaTime").Text = rows.Children.Count == 0 ? "Nenhuma conta cadastrada." :
@@ -464,8 +542,15 @@ namespace Telecode {
             Btn("SaveChart").IsEnabled = true;
             Say("O ranking inclui títulos de chats. Confira o conteúdo antes de compartilhar o PNG.");
         }
+        async Task LoadDeliveryStats() {
+            var stats = Label("DeliveryStats");
+            stats.Text = "Consultando os últimos envios…";
+            var result = await Admin("performance");
+            stats.Text = result == null ? "Desempenho indisponível." : result.summary;
+        }
         void BindCharts() {
             Bind("DrawChart",LoadChart);
+            Bind("DeliveryRefresh",LoadDeliveryStats);
             foreach (string id in new []{"ChartAccount","ChartDays","ChartMode"})
                 ListBoxFor(id).SelectionChanged += (s,e)=>{
                     if (locked || page != "Charts") return;
@@ -508,6 +593,29 @@ namespace Telecode {
                 Label("DeadlineHint").Text = mode == 1 ? "DD/MM/AAAA HH:MM · horário local do PC" :
                     mode == 2 ? "De 1 a 167 horas antes da renovação semanal" : "Sem antecipação. Salve para remover um prazo.";
             };
+            Bind("ClearForecast",()=>Change("forecast_clear","",null,null,
+                "Remover a previsão geral e manter os prazos individuais?"));
+            Bind("ReserveToggle",()=>Change("reserve","toggle",null,null,panel.reserveOn ?
+                "Desativar a reserva em todos os projetos?" :
+                "Ativar a reserva em todos os projetos para contas atuais e futuras? " + panel.reserveInfo +
+                "\nAs exceções individuais permanecem. Outros aplicativos ainda podem consumir o saldo."));
+            Bind("ReserveDefault",()=>Change("reserve","set|"+Input("ReservePercent"),null,null,
+                "Definir o padrão de "+Input("ReservePercent")+"% sem mudar as exceções individuais?"));
+            Bind("ReserveIndividual",()=>Change("reserve","individual|"+Input("ReservePercent"),Selected("AccountList"),null,
+                "Aplicar "+Input("ReservePercent")+"% a "+Selected("AccountList").Title+" e cancelar uma eventual liberação manual?"));
+            Bind("ReserveInherit",()=>Change("reserve","inherit",Selected("AccountList"),null,
+                "Voltar ao padrão e cancelar a liberação manual de "+Selected("AccountList").Title+"?"));
+            Bind("ReserveRelease",()=>Change("reserve","release|"+Selected("AccountList").reserveEnd,Selected("AccountList"),null,
+                "Liberar a reserva de "+Selected("AccountList").Title+" até a próxima renovação semanal?"));
+            Bind("SaveForecast",async ()=>{
+                var date = Input("ForecastTime");
+                var margin = new []{0,30,60,120}[Math.Max(0,ListBoxFor("ForecastMargin").SelectedIndex)];
+                var review = await Admin("forecast_preview", date+"|"+margin);
+                if (review == null || String.IsNullOrEmpty(review.cursor)) return;
+                await Change("forecast_set",review.cursor,null,null,
+                    review.summary+"\n\nAplicar a todas as contas ativas, inclusive futuras, em todos os projetos?\n\n" +
+                    "A previsão substitui a anterior e expira no horário informado. Prazos individuais anteriores prevalecem.");
+            });
             Bind("SaveDeadline",()=>Change("deadline",Input("Deadline"),Selected("AccountList")));
             ListBoxFor("GroupList").SelectionChanged += async (s,e)=>{
                 var selected = Selected("GroupList");

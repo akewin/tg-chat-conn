@@ -302,10 +302,12 @@ class Desktop:
                     raise DesktopError("Há atividade no Codex. Aguarde e consulte /status.")
             self.outbox.finish(receipt)
 
-    async def status(self, user_id, tid, client_id=None):
+    async def status(self, user_id, tid, client_id=None, *, expected=None):
         """Correlacionar pelo identificador do envio, nunca pela posição da última resposta."""
         async with self._lock:
-            receipt = self.outbox.pending(tid)
+            receipt = self.outbox.for_status(tid, client_id)
+            if receipt and not client_id and receipt.client_id in self.outbox.live:
+                return "delivering", ""
             if not receipt or (client_id and receipt.client_id != client_id):
                 return "none", ""
             async with self._connection(user_id) as (rpc, account):
@@ -317,11 +319,16 @@ class Desktop:
                     return "queued", ""
                 cursor = None
                 for _ in range(8):
-                    _, turn, cursor = await self._read(rpc, tid, cursor)
+                    thread, turn, cursor = await self._read(rpc, tid, cursor)
+                    if expected and (expected.thread_id, expected.session, expected.provider, expected.stamp) != (
+                            thread["id"], thread.get("sessionId", ""), thread.get("modelProvider", ""), account.stamp):
+                        raise DesktopError("Conta, árvore ou provedor da resposta mudou. Confira /status.")
                     if turn.get("itemsView") != "full":
                         raise DesktopError("Itens completos indisponíveis.")
-                    if any(item.get("type") == "userMessage" and item.get("clientId") == receipt.client_id
-                           for item in turn["items"]):
+                    users = [item for item in turn["items"] if item.get("type") == "userMessage"]
+                    if any(item.get("clientId") == receipt.client_id for item in users):
+                        if len(users) != 1 and self.outbox.delivery(receipt.client_id):
+                            raise DesktopError("O turno contém mais de um pedido. Confira o histórico no PC.")
                         break
                     if not cursor:
                         return "unknown", ""
@@ -335,5 +342,9 @@ class Desktop:
                       and i.get("phase") in (None, "final_answer") and i.get("text")]
             if state == "interrupted" and not finals:
                 return "uncertain", ""
-            self.outbox.finish(receipt)
-            return state, check_visible("\n\n".join(finals)) if state == "completed" else ""
+            answer = check_visible("\n\n".join(finals)) if state == "completed" else ""
+            self.outbox.finish(receipt, answer=bool(answer))
+            # /status não pode publicar uma segunda cópia nem mudar o destino da entrega.
+            if answer and not client_id and self.outbox.delivery(receipt.client_id):
+                return "delivering", ""
+            return state, answer

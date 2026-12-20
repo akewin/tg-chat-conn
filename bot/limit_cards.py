@@ -2,13 +2,25 @@
 import time
 from datetime import datetime
 
-from core.limit_display import Availability, _countdown, renewal
+from core.limit_display import Availability, _countdown, global_countdown, pace_indicator, renewal
 from core.usage_goals import fmt
 
 
 def _time(stamp, now, dates):
     value = renewal(stamp, now)
     return value if dates else value.split(" (")[0]
+
+
+def pace_line(status):
+    pace = pace_indicator(status)
+    if not pace:
+        return ""
+    colors = {"green": "🟢", "yellow": "🟡", "orange": "🟠", "red": "🔴", "gray": "⚪"}
+    scale = ""
+    if pace.position is not None:
+        ticks = "────┼────"
+        scale = ticks[:pace.position] + "●" + ticks[pace.position + 1:] + " "
+    return f"🎯 {scale}{colors[pace.color]} {pace.label}"
 
 
 def _pace(goal, now, dates):
@@ -32,12 +44,12 @@ def _pace(goal, now, dates):
     lines.append("Prazo · Meta · No ritmo atual")
     for h in (1, 5, 24, 48):
         until = min(now+h*3600, goal.target)
-        projected = (fmt(min(goal.balance, goal.actual[0] * max(0, until-goal.start) / 3600)) + " pp"
+        projected = (fmt(goal.projected(until, goal.actual[0])) + " pp"
                      if goal.actual else "—")
         lines.append(f"{h}h · {fmt(goal.amount(until))} pp · {projected}")
     lines += ["", "📈 Previsão semanal", f"Sobra no prazo · {fmt(goal.left)} pp"]
     if not goal.left and goal.forecast > 0:
-        end = goal.start + goal.balance * 3600 / goal.forecast
+        end = goal.start + goal.duration(goal.forecast) * 3600
         lines.append(f"Saldo zera em ≈ {fmt((end-now)/3600)}h")
         if dates:
             lines.append(datetime.fromtimestamp(end).strftime("Estimativa · %d/%m às %H:%M"))
@@ -57,7 +69,7 @@ def status_metrics(service, owner, scope, view, tag):
             f"Tokens · {count}\nCota semanal usada · {percent}")
 
 
-def limit_card(status, now=None, *, dates=True, compact=False):
+def limit_card(status, now=None, *, dates=True, compact=False, show_pace=True):
     if not isinstance(status, Availability):
         return status.text if dates else status.relative
     now = time.time() if now is None else now
@@ -65,13 +77,13 @@ def limit_card(status, now=None, *, dates=True, compact=False):
     state = ("🔴 Limite semanal esgotado" if week == 0 else
              "🟠 Limite 5h esgotado" if short == 0 else
              "⚪ Disponibilidade não confirmada" if None in (short, week) else "🟢 Disponível")
-    lines = [state]
+    lines = ["❄️ Saldo reservado" if status.frozen and short else state]
+    if status.reserve_note:
+        lines.append(status.reserve_note)
     windows = [("⏳ 5h", short, status.resets[0]), ("📆 Semanal", week, status.resets[1])]
     if week == 0:
-        windows.reverse()
+        windows = windows[1:]
     for name, value, reset in windows:
-        if compact and week == 0 and name == "⏳ 5h":
-            continue
         label = "indisponível" if value is None else f"{value:g}%".replace(".", ",")
         when = _time(reset, now, dates)
         if compact:
@@ -83,6 +95,14 @@ def limit_card(status, now=None, *, dates=True, compact=False):
             if value is not None:
                 lines.append(_meter(value, 20))
             lines.append(("Renova " if when.startswith("em ") else "Renovação · ") + when)
+    if week == 0 and (forecast := global_countdown(status, now, dates=dates)):
+        lines.append(forecast)
+    if show_pace and (line := pace_line(status)):
+        if not compact:
+            lines.append("")
+        lines.append(line)
+        if status.goal.minimum_left >= .005:
+            lines.append(f"⚠️ Sobra mínima estimada · {fmt(status.goal.minimum_left)} pp")
     credits = status.credits
     if credits != 0:
         if not compact:
@@ -99,6 +119,8 @@ def limit_card(status, now=None, *, dates=True, compact=False):
         lines += ["", "🎯 Prazo de consumo", "Termina " + _time(status.target, now, dates)]
     if not compact and status.goal and not status.overdue:
         lines += ["", *_pace(status.goal, now, dates)]
+    if getattr(status, "forecast_until", None) and week:
+        lines.append(f"🌐 Reset previsto · {datetime.fromtimestamp(status.forecast_until):%d/%m %H:%M} · sem confirmação")
     if not compact and status.target and week:
         source = "observado" if status.measured else "inicial"
         lines.append("")

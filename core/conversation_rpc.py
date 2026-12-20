@@ -10,7 +10,7 @@ from pathlib import Path
 from core.command_names import command_ref
 from core.conversation_lock import ConversationBusy, check_clients, check_writer
 from core.desktop_rpc import DesktopError, canonical_id, connect
-from core.usage_rpc import UsageRPC, profile_path, run_profile
+from core.usage_rpc import EventError, UsageRPC, profile_path, run_profile
 
 PROVIDER = "openai"
 
@@ -112,6 +112,9 @@ class ConversationRPC(UsageRPC):
     isolated = False
     integrated = False
     native_tid = None
+    private_reader = False
+    recovered_tid = None
+    source_thread = None
     bound = None
     started = False
     empty_digest = None
@@ -139,17 +142,39 @@ class ConversationRPC(UsageRPC):
         if method in ("thread/list", "thread/read", "thread/turns/list", "thread/queue/list", "thread/goal/get"):
             if self.bound and params.get("threadId") != self.bound:
                 raise DesktopError("Conversa diferente da retomada.")
-            if (self.isolated or self.integrated) and method == "thread/turns/list":
-                self.prepare_sources(params["threadId"])
-            result = await self._request(method, params)
-            if (self.isolated or self.integrated) and method == "thread/read":
+            tid = params.get("threadId")
+            if self.recovered_tid and tid and tid != self.recovered_tid:
+                raise DesktopError("Origem fora da conversa verificada.")
+            if (self.isolated or self.integrated or self.recovered_tid) and method == "thread/turns/list":
+                await self.checked_sources(tid)
+            try:
+                result = await self._request(method, params)
+            except MissingHistory:
+                # Só repete a consulta de leitura, nunca resume ou turn/start.
+                if (method != "thread/turns/list" or not self.private_reader or self.recovered_tid
+                        or self.bound or not canonical_id(tid) or not self.source_thread):
+                    raise
+                self.recovered_tid = tid
+                await self.checked_sources(tid)
+                if not self.sources:
+                    raise
+                result = await self._request(method, params)
+            if (self.isolated or self.integrated or self.private_reader) and method == "thread/read":
                 self.source_thread = result["thread"]
             return result
         return await super().call(method, params)
 
+    async def checked_sources(self, tid):
+        from core.history_sources import validate_compressed, verify
+        self.prepare_sources(tid)
+        if self.sources.compressed:
+            await asyncio.to_thread(validate_compressed, tuple(self.sources.compressed))
+            verify(self.sources)
+            self.sources.compressed.clear()
+
     def prepare_sources(self, tid):
         from core.history_sources import expose, verify
-        if tid != self.native_tid:
+        if tid != (self.native_tid or self.recovered_tid):
             raise DesktopError("Origem fora do tópico.")
         if self.sources is None:
             thread = self.source_thread
@@ -180,8 +205,8 @@ class ConversationRPC(UsageRPC):
             with target.open("rb") as stream:
                 self.empty_digest = hashlib.file_digest(stream, "sha256").digest()
             self.empty_project = project
-        if self.isolated or self.integrated:
-            self.prepare_sources(tid)
+        if self.isolated or self.integrated or self.recovered_tid:
+            await self.checked_sources(tid)
         if self.native_tid and not self.isolated:
             check_writer(self.home, tid, prepare=True, native=True)
         else:
@@ -242,7 +267,7 @@ class ConversationRPC(UsageRPC):
     def verify_writer(self, tid):
         if self.bound != tid or self.process.returncode is not None:
             raise DesktopError("O executor da conversa não está disponível.")
-        if self.isolated or self.integrated:
+        if self.isolated or self.integrated or self.recovered_tid:
             self.prepare_sources(tid)
         if self.native_tid and not self.isolated:
             check_writer(self.home, tid, native=True)
@@ -259,7 +284,6 @@ class ConversationRPC(UsageRPC):
             **({"turnTrigger": "exec"} if self.cli else {}),
             "input": [{"type": "text", "text": text}], "environments": [],
             **{k: v for k, v in getattr(self, "turn_options", {}).items() if k in ("model", "effort")},
-            **({"summary": "auto"} if getattr(self, "request_summary", False) else {}),
         })
         turn_id = result["turn"]["id"]
         if not turn_id:
@@ -270,13 +294,22 @@ class ConversationRPC(UsageRPC):
 
     async def completed(self, turn_id):
         while True:
-            event = await self._receive()
+            try:
+                event = await self._receive()
+                if not isinstance(event, dict):
+                    raise ValueError()
+            except ValueError:
+                raise EventError("rpc_invalid", "Evento inválido do Codex.") from None
             if event.get("method") == "account/updated":
                 self.session_changed = True
                 raise DesktopError("A sessão mudou durante a execução.")
             meter = getattr(self, "meter", None)
             live = getattr(meter, "progress", None)
             params = event.get("params")
+            if (meter and meter.tid == self.bound and isinstance(params, dict)
+                    and params.get("threadId") == self.bound and params.get("turnId") == turn_id
+                    and event.get("method") in ("item/started", "item/completed")):
+                meter.observe_item(params.get("item"))
             if (live and meter.live and meter.tid == self.bound and isinstance(params, dict)
                     and params.get("threadId") == self.bound and params.get("turnId") == turn_id):
                 live.event(event.get("method"), params)
@@ -286,9 +319,11 @@ class ConversationRPC(UsageRPC):
                         and params.get("turnId") == turn_id and getattr(self, "meter", None)):
                     self.meter.update(params.get("tokenUsage"))
             if event.get("method") == "turn/completed":
-                params = event["params"]
-                if params["threadId"] != self.bound or params["turn"]["id"] != turn_id:
-                    raise DesktopError("A resposta pertence a outro turno.")
+                if (not isinstance(params, dict) or not isinstance(params.get("turn"), dict)
+                        or not isinstance(params["turn"].get("status"), str)):
+                    raise EventError("rpc_invalid", "Evento final inválido.")
+                if params.get("threadId") != self.bound or params["turn"].get("id") != turn_id:
+                    raise EventError("rpc_turn", "A resposta pertence a outro turno.")
                 if self.cli:
                     self.terminal_event = event
                 return params["turn"]["status"]
@@ -317,7 +352,10 @@ async def conversation_connection(profile_id, project_channel=None, *, topic=Non
     from contextlib import ExitStack
     with ExitStack() as handles:
         async with run_profile(home, ConversationRPC, conversation=True, project_channel=project_channel,
-                               protected_sources=bool(topic), managed=managed) as client:
+                               protected_sources=bool(topic or project), managed=managed) as client:
+            if not topic and project:
+                client.private_reader, client.project = True, project
+                client.handles, client.sources = handles, None
             if topic:
                 if not canonical_id(topic["tid"]):
                     raise DesktopError("Tópico inválido.")

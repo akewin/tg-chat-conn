@@ -1,5 +1,97 @@
 # Telecode AI
 
+## 1.37.1 · Consulta de limites
+
+- O aviso distingue falhas de comunicação, sessões expiradas e problemas de acesso à conta.
+- Quando a consulta volta a funcionar, o Telegram mostra os saldos de 5h e semanal, mesmo que a conta continue esgotada.
+
+## 1.37.0 · Aprovações e execuções demoradas
+
+- Revise em até 5 minutos. Se um comando expirar, solicite uma nova revisão no Telegram sem repetir o prompt.
+- Acompanhe a execução na mesma mensagem. Builds têm até 15 minutos e testes até 30 minutos.
+- Veja códigos de erro e causas reconhecidas sem expor os logs. No Windows, habilite por projeto os testes .NET com PostgreSQL descartável.
+
+## 1.36.0 · Eficiência por pedido
+
+- Confira medições, ações de ferramentas e origem do modelo no painel de consumo. Os gráficos de tokens separam os ciclos automáticos.
+- O bot preserva o modelo e esforço informados pela conversa, respeita escolhas explícitas e aproveita os resumos públicos já disponíveis.
+- A ferramenta permite leituras menores e várias substituições no mesmo arquivo com uma revisão completa.
+
+## 1.35.0 · Desenvolvimento remoto
+
+- Ative por projeto no Windows para aprovar verificações, builds e commits pelo Telegram. O nível Restrito mantém a confirmação de comandos no PC.
+- Consulte /top3 no privado ou veja as recomendações nos alertas de esgotamento.
+- A ferramenta de projeto descreve as operações disponíveis sem impor como continuar após uma recusa.
+
+## 1.34.2 · Aprovações no Desktop
+
+- O bot confirma a espera antes de avisar e atualiza a mensagem original ao detectar o encerramento do pedido.
+
+## 1.34.1 · Tempo até a renovação
+
+- Quando a semana esgota, veja quanto falta para a renovação semanal e, se houver, para um possível reset global anterior. O cálculo usa a hora do anúncio, sem descontar a margem de consumo.
+- Os alertas mostram o tempo até a renovação das 5h quando ainda há saldo semanal.
+
+## 1.34.0 · Reserva semanal inteligente
+
+- Após uma recarga semanal observada, o agendador volta a verificar as contas elegíveis sem aguardar o vencimento anterior. Tentativas pendentes continuam protegidas.
+- Proteja até 15% da semana para a última janela de 5h. Ative em Opções de contas no privado ou em Contas no Windows.
+- Escolha um padrão e exceções por conta. O Telecode reduz a reserva se faltar tempo útil e considera os prazos antecipados e o ritmo das contas.
+- Receba avisos de bloqueio e liberação. Libere manualmente até a próxima renovação semanal, sem mudar a regra dos ciclos seguintes.
+
+## 1.33.3 · Prazo individual após o reset
+
+- A conta mantém a data fixa futura mesmo ao zerar o saldo ou mudar de ciclo.
+- Se a previsão geral antecipar a meta, o prazo individual volta a valer quando a recarga antecipada for identificada na conta ou quando a previsão expirar.
+
+## 1.33.2 · Histórico de conversas ramificadas
+
+- Ao abrir um alerta com uma conta autorizada no perfil isolado, o bot pode recuperar as origens arquivadas da conversa e repetir a leitura uma vez.
+- O leitor verifica os arquivos compactados e os pontos de corte da ramificação. A recuperação não repete envios nem aprova ações.
+
+## 1.33.1 · Horário do Pacífico no reset geral
+
+- Cole o anúncio no Telegram privado ou no Windows. O editor entende expressões como “tomorrow by 4pm PST” e “amanhã às 16h PT”.
+- Confira a origem, o horário UTC e a conversão para o PC antes de aplicar a meta. Em horários ambíguos de PT, informe PST, PDT ou UTC.
+
+## 1.33.0 · Prazo geral para reset previsto
+
+- Defina uma meta temporária para todas as contas pelo Telegram ou pelo Windows. Antecipe o consumo em 30, 60 ou 120 minutos se desejar.
+- Cole no editor do Telegram um alerta com horário UTC e confira a data local antes de aplicar.
+- As metas individuais continuam salvas. A previsão expira sem alterar saldos, resgatar créditos ou gerar tarefas.
+
+## 1.32.0 · Sincronização de tópicos
+
+- O bot fecha tópicos de conversas arquivadas e reabre os que ele mesmo fechou quando a conversa volta ao Desktop.
+- Títulos personalizados no Telegram são preservados. Sessões ausentes exigem revisão no privado antes de fechar ou excluir um tópico.
+
+## 1.31.0 · Conversas não vinculadas
+
+- Confira no privado quais conversas ainda estão sem tópico e os motivos conhecidos.
+- Crie tópicos de conversas em uso no PC com envio bloqueado até validar o histórico original.
+
+## 1.30.4 · Verificação antes do envio
+
+- Se o Windows falhar temporariamente ao consultar os processos ou ler o Codex, o bot repete a verificação uma vez, sem reenviar a mensagem.
+- O aviso distingue arquivo ausente, bloqueio de leitura, acesso negado e mudança do executável. Uma conversa livre ainda exige validação no momento da confirmação.
+
+## 1.30.1 · Conversas vinculadas
+
+- O acompanhamento pode liberar uma conversa enquanto o PC trabalha em outra quando o vínculo usa um segmento anterior já protegido contra escrita.
+- Se o índice mudar e a origem deixar de ser confirmada, o envio continua bloqueado. Nenhum pedido é reenviado.
+
+## 1.30.0 · Revisão de edições no tópico
+
+- Aprove edições no tópico de origem ou mantenha as revisões no privado em Permissões. Verificações e commits continuam no PC.
+- Revise edições de até 16.000 caracteres em partes. A última aprovação autoriza uma única gravação.
+- O recibo e a auditoria distinguem recusas de edição e falhas de comunicação com o Codex.
+
+## 1.29.0 · Entrega e desempenho
+
+- O bot busca respostas pendentes no histórico original após falhas ou reinícios, sem reenviar o pedido ao Codex.
+- A resposta chega antes da comparação de cota e da atualização do fixado. Consulte /status se o Telegram não confirmar a entrega.
+- Veja tempos de preparação, execução e entrega em /desempenho no privado ou na guia Consumo do Windows.
+
 ## 1.28.1 · Prazos vencidos com saldo
 
 - Uma conta com prazo vencido e saldo semanal ganha prioridade assim que as 5h permitem o uso.

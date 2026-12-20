@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="552" viewBox="0 0 1000 552" role="img" aria-labelledby="title desc">
+  <title id="title">Ritmo de consumo semanal</title>
+  <desc id="desc">Três contas fictícias com 60% de saldo semanal e 60 horas até o prazo. Aurora precisaria de mais 20 horas, Atlas está na meta e Lume pode esgotar o saldo 20 horas antes.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".45">
+      <stop stop-color="#09182f"/><stop offset="1" stop-color="#103e50"/>
+    </linearGradient>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; font-size: 19px; fill: #f4fbff }
+      .title { font-size: 32px; font-weight: bold }
+      .name { font-size: 24px; font-weight: bold }
+      .muted { fill: #bed3e5 }
+      .tag { font-size: 16px; font-weight: bold; letter-spacing: 1.5px; fill: #70e4d8 }
+      .card { fill: #112b45; stroke: #32536b; stroke-width: 1.5 }
+      .bold { font-weight: bold }
+    </style>
+  </defs>
+  <rect width="1000" height="552" rx="24" fill="url(#bg)"/>
+  <text class="tag" x="34" y="40">TELECODE AI  /  LIMITES</text>
+  <text class="title" x="32" y="84">A cota vai durar até o prazo?</text>
+  <text class="muted" x="34" y="119">Mesmo saldo semanal, três ritmos de consumo.</text>
+  <g transform="translate(824 32)" text-anchor="middle">
+    <rect width="144" height="84" rx="16" fill="#144b5d" stroke="#357486"/>
+    <text class="tag" x="72" y="29">FALTAM</text>
+    <text class="title" x="72" y="66">60h</text>
+  </g>
+  <g transform="translate(32 150)">
+    <rect class="card" width="300" height="370" rx="18"/>
+    <text class="name" x="24" y="43">Aurora</text>
+    <text x="24" y="86">5h<tspan class="muted"> · renova em 2h</tspan></text>
+    <text x="276" y="86" class="bold" text-anchor="end">80%</text>
+    <rect x="24" y="98" width="252" height="10" rx="5" fill="#304e6b"/>
+    <rect x="24" y="98" width="201.6" height="10" rx="5" fill="#80caff"/>
+    <text x="24" y="144">Semanal</text>
+    <text x="276" y="144" class="bold" text-anchor="end">60%</text>
+    <rect x="24" y="156" width="252" height="10" rx="5" fill="#304e6b"/>
+    <rect x="24" y="156" width="151.2" height="10" rx="5" fill="#70e4d8"/>
+    <g text-anchor="middle">
+      <path d="M24 192H276" stroke="#32536b"/>
+      <text class="name" x="150" y="234" style="fill:#ffda77">0,75× · +20h</text>
+      <path d="M34 262H266" stroke="#557893" stroke-width="4" stroke-linecap="round"/>
+      <path d="M34 258v8m29 -8v8m29 -8v8m29 -8v8m58 -8v8m29 -8v8m29 -8v8m29 -8v8" stroke="#8daabe" stroke-width="2"/>
+      <path d="M150 251v22" stroke="#ebf5ff" stroke-width="3"/>
+      <circle cx="121" cy="262" r="10" fill="#ffda77" stroke="#112b45" stroke-width="3"/>
+      <text x="150" y="310" class="bold">Risco de sobra</text>
+      <text x="150" y="339" class="muted">Precisaria de 80h</text>
+    </g>
+  </g>
+  <g transform="translate(350 150)">
+    <rect class="card" width="300" height="370" rx="18"/>
+    <text class="name" x="24" y="43">Atlas</text>
+    <text x="24" y="86">5h<tspan class="muted"> · renova em 3h</tspan></text>
+    <text x="276" y="86" class="bold" text-anchor="end">50%</text>
+    <rect x="24" y="98" width="252" height="10" rx="5" fill="#304e6b"/>
+    <rect x="24" y="98" width="126" height="10" rx="5" fill="#80caff"/>
+    <text x="24" y="144">Semanal</text>
+    <text x="276" y="144" class="bold" text-anchor="end">60%</text>
+    <rect x="24" y="156" width="252" height="10" rx="5" fill="#304e6b"/>
+    <rect x="24" y="156" width="151.2" height="10" rx="5" fill="#70e4d8"/>
+    <g text-anchor="middle">
+      <path d="M24 192H276" stroke="#32536b"/>
+      <text class="name" x="150" y="234" style="fill:#68efd1">1× · ideal</text>
+      <path d="M34 262H266" stroke="#557893" stroke-width="4" stroke-linecap="round"/>
+      <path d="M34 258v8m29 -8v8m29 -8v8m29 -8v8m58 -8v8m29 -8v8m29 -8v8m29 -8v8" stroke="#8daabe" stroke-width="2"/>
+      <path d="M150 251v22" stroke="#ebf5ff" stroke-width="3"/>
+      <circle cx="150" cy="262" r="10" fill="#68efd1" stroke="#112b45" stroke-width="3"/>
+      <text x="150" y="310" class="bold">Na meta</text>
+      <text x="150" y="339" class="muted">Saldo para 60h</text>
+    </g>
+  </g>
+  <g transform="translate(668 150)">
+    <rect class="card" width="300" height="370" rx="18"/>
+    <text class="name" x="24" y="43">Lume</text>
+    <text x="24" y="86">5h<tspan class="muted"> · renova em 1h</tspan></text>
+    <text x="276" y="86" class="bold" text-anchor="end">40%</text>
+    <rect x="24" y="98" width="252" height="10" rx="5" fill="#304e6b"/>
+    <rect x="24" y="98" width="100.8" height="10" rx="5" fill="#80caff"/>
+    <text x="24" y="144">Semanal</text>
+    <text x="276" y="144" class="bold" text-anchor="end">60%</text>
+    <rect x="24" y="156" width="252" height="10" rx="5" fill="#304e6b"/>
+    <rect x="24" y="156" width="151.2" height="10" rx="5" fill="#70e4d8"/>
+    <g text-anchor="middle">
+      <path d="M24 192H276" stroke="#32536b"/>
+      <text class="name" x="150" y="234" style="fill:#ffac7d">1,5× · −20h</text>
+      <path d="M34 262H266" stroke="#557893" stroke-width="4" stroke-linecap="round"/>
+      <path d="M34 258v8m29 -8v8m29 -8v8m29 -8v8m58 -8v8m29 -8v8m29 -8v8m29 -8v8" stroke="#8daabe" stroke-width="2"/>
+      <path d="M150 251v22" stroke="#ebf5ff" stroke-width="3"/>
+      <circle cx="208" cy="262" r="10" fill="#ffac7d" stroke="#112b45" stroke-width="3"/>
+      <text x="150" y="310" class="bold">Acaba antes</text>
+      <text x="150" y="339" class="muted">Saldo para 40h</text>
+    </g>
+  </g>
+</svg>

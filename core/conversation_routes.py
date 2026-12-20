@@ -58,6 +58,15 @@ def choices(gate, owner, project, *, archived=False):
     return tuple(rows)
 
 
+def global_route(service, owner):
+    from core.telegram_settings import global_account, global_ref
+    ref = global_account(service.gate, owner, scope_for(service.gate, owner))
+    row = next((r for r in service.routes(owner) if global_ref(service.gate, owner, r) == ref), None)
+    if not row or not row.granted:
+        raise DesktopError(f"Conta global ausente ou sem autorização neste projeto. Confira {command_ref('accounts')} no privado.")
+    return row
+
+
 def verify_route(gate, owner, project, route, *, require_grant=True):
     if not route or route not in choices(gate, owner, project):
         raise DesktopError(f"Cadastro ou pareamento alterado. Selecione uma conta em {command_ref('accounts')}.")
@@ -73,6 +82,8 @@ async def verify_identity(rpc, gate, owner, route, *, quota=False):
         raise DesktopError(f"A sessão não corresponde à conta escolhida. Confira {command_ref('accounts')}.")
     if quota:
         data = await checked_limits(rpc, gate, owner, route.scope, route.tag, identity)
+        from core.weekly_reserve import guard
+        guard(gate, owner, route.scope, route.tag, data)
         if hasattr(rpc, "models"):
             from core.prompt_usage import week
             rpc.week_before = week(data)

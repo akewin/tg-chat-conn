@@ -1,4 +1,5 @@
 """Metas da cota semanal em pontos percentuais, sem conversão de tokens."""
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -25,6 +26,22 @@ def recent(history, now):
     return (spent * 3600 / seconds, seconds / 3600) if seconds >= 7200 else None
 
 
+def window_share(history, resets):
+    """Pontos semanais por 100% de 5h. Só comparar leituras dos mesmos ciclos."""
+    weekly = short = samples = 0
+    for a, b in intervals(history):
+        end = resets.get(str(a[0]))
+        if (not end or end != resets.get(str(b[0])) or b[0] >= end
+                or a[3] is None or b[3] is None or b[1] <= 0 or b[3] >= a[3]):
+            continue
+        weekly += a[1] - b[1]
+        short += a[3] - b[3]
+        samples += 1
+    if samples >= 3 and short >= 100 and 0 < weekly <= short:
+        return 100 * weekly / short
+    return 15.0
+
+
 @dataclass(frozen=True)
 class Goal:
     balance: float
@@ -32,6 +49,42 @@ class Goal:
     target: float
     forecast: float
     actual: tuple | None
+    share: float = 15
+    short: float = 100
+    renewal: float | None = None
+
+    def duration(self, speed):
+        """Horas desde start, incluindo esperas se a janela curta acabar."""
+        if speed <= 0:
+            return math.inf
+        hours = self.balance / speed
+        remaining = self.balance - self.short * self.share / 100
+        if not self.renewal or remaining <= 0:
+            return hours
+        # Cada nova janela começa no primeiro uso após a renovação.
+        complete = max(0, math.ceil(remaining / self.share) - 1)
+        tail = remaining - complete * self.share
+        after_reset = complete * max(5, self.share / speed) + tail / speed
+        return max(hours, max((self.renewal - self.start) / 3600,
+                              self.short * self.share / 100 / speed) + after_reset)
+
+    def projected(self, until, speed):
+        hours = max(0, (until - self.start) / 3600)
+        if speed <= 0 or not self.renewal:
+            return min(self.balance, hours * max(0, speed))
+        first = self.short * self.share / 100
+        elapsed = hours - max((self.renewal - self.start) / 3600, first / speed)
+        if elapsed <= 0:
+            return min(self.balance, first, hours * speed)
+        cycles, tail = divmod(elapsed, max(5, self.share / speed))
+        return min(self.balance, first + cycles * self.share + min(self.share, tail * speed))
+
+    @property
+    def minimum_left(self):
+        if not self.renewal:
+            return 0
+        windows = max(0, math.ceil((self.target - self.renewal) / 18000))
+        return max(0, self.balance - (windows + self.short / 100) * self.share)
 
     @property
     def rate(self):
@@ -39,7 +92,7 @@ class Goal:
 
     @property
     def left(self):
-        return max(0, self.balance - self.forecast * max(0, self.target - self.start) / 3600)
+        return round(self.balance - self.projected(self.target, self.forecast), 8)
 
     def amount(self, until):
         return min(self.balance, (self.rate or 0) * max(0, until - self.start) / 3600)
@@ -63,8 +116,8 @@ class Goal:
             lines.append("Real · aguardando 2h de leituras úteis")
         lines.append(f"Sobra prevista no prazo · {fmt(self.left)} pp")
         if not self.left and self.forecast > 0:
-            finish = datetime.fromtimestamp(self.start + self.balance * 3600 / self.forecast)
-            hours = (self.start - now) / 3600 + self.balance / self.forecast
+            finish = datetime.fromtimestamp(self.start + self.duration(self.forecast) * 3600)
+            hours = (self.start - now) / 3600 + self.duration(self.forecast)
             lines.append(f"Saldo semanal chega a zero em cerca de {fmt(hours)}h ({finish:%d/%m %H:%M})")
         return lines
 

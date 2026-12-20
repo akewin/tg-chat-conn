@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="516" viewBox="0 0 1000 516" role="img" aria-labelledby="title desc">
+  <title id="title">Arquitetura do Telecode AI no modo Desktop</title>
+  <desc id="desc">O bot Python no PC consulta a Bot API do Telegram e recebe comandos do aplicativo Windows. Ele valida o acesso e coordena o App Server do Codex para saldos e conversas. O SQLite local mantém as amostras de consumo.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".45">
+      <stop stop-color="#09182f"/><stop offset="1" stop-color="#103e50"/>
+    </linearGradient>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; font-size: 19px; fill: #f4fbff }
+      .title { font-size: 32px; font-weight: bold }
+      .name { font-size: 24px; font-weight: bold }
+      .muted { fill: #bed3e5 }
+      .tag { font-size: 16px; font-weight: bold; letter-spacing: 1.5px; fill: #70e4d8 }
+      .card { fill: #112b45; stroke: #32536b; stroke-width: 1.5 }
+      .bold { font-weight: bold }
+    </style>
+  </defs>
+  <rect width="1000" height="516" rx="24" fill="url(#bg)"/>
+  <text class="tag" x="32" y="40">TELECODE AI  /  MODO DESKTOP</text>
+  <text class="title" x="30" y="85">Do Telegram ao Codex</text>
+  <rect x="344" y="112" width="628" height="190" rx="18" fill="#0d253d" stroke="#3c7582" stroke-dasharray="7 5"/>
+  <text class="tag" x="363" y="143">NO SEU PC</text>
+  <g fill="none" stroke="#70e4d8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M292 213h62m-54 -8l-8 8 8 8m46 -16 8 8-8 8"/>
+    <path d="M640 213h62m-54 -8-8 8 8 8m46 -16 8 8-8 8"/>
+    <path d="M497 282v48H180v28m317 -28h323v28m-323 -28v28"/>
+    <path d="M172 350l8 8 8-8m301 0 8 8 8-8m307 0 8 8 8-8"/>
+  </g>
+  <g text-anchor="middle">
+    <rect class="card" x="30" y="156" width="250" height="126" rx="16"/>
+    <text class="name" x="155" y="193">Telegram</text>
+    <text x="155" y="228">Privado ou tópico</text>
+    <text x="155" y="257" class="muted">Bot API · HTTPS</text>
+    <rect x="366" y="156" width="262" height="126" rx="16" fill="#134958" stroke="#70e4d8" stroke-width="2"/>
+    <text class="name" x="497" y="193">Bot Python</text>
+    <text x="497" y="228">Valida o acesso</text>
+    <text x="497" y="257" class="muted">python-telegram-bot</text>
+    <rect class="card" x="714" y="156" width="238" height="126" rx="16"/>
+    <text class="name" x="833" y="193">App Windows</text>
+    <text x="833" y="228">Painel e bandeja</text>
+    <text x="833" y="257" class="muted">C# · WPF · .NET</text>
+    <rect class="card" x="30" y="370" width="300" height="116" rx="16"/>
+    <text class="tag" x="180" y="402">LIMITES</text>
+    <text class="bold" x="180" y="436">Codex App Server</text>
+    <text class="muted" x="180" y="464">Consulta por perfil</text>
+    <rect class="card" x="347" y="370" width="300" height="116" rx="16"/>
+    <text class="tag" x="497" y="402">CONVERSAS</text>
+    <text class="bold" x="497" y="436">Codex App Server</text>
+    <text class="muted" x="497" y="464">Leitura e envio autorizado</text>
+    <rect class="card" x="664" y="370" width="306" height="116" rx="16"/>
+    <text class="tag" x="817" y="402">CONSUMO</text>
+    <text class="bold" x="817" y="436">SQLite local</text>
+    <text class="muted" x="817" y="464">Amostras de até 14 dias</text>
+  </g>
+</svg>

@@ -40,10 +40,13 @@ def overview(accounts, limits, project, labels, now=None):
     lines = ["📊 Capacidade geral", f"Leituras · {n}/{len(accounts)}  ·  Usáveis no projeto · {len(live)}",
              f"Esgotadas · 5h {short_empty} · semanal {weekly_empty}",
              "🟩 Usável agora  🟨 Bloqueado  ⬜ Consumido"]
+    reserved = sum(s.reserved for _, s in valid)
+    if reserved:
+        lines.append(f"❄️ Reserva semanal · {reserved:g} pp no total")
     bars = []
     for i, label in enumerate(("⏳ 5h", "📆 Semanal")):
         total = sum(s.remaining[i] for _, s in valid) / n
-        usable = sum(s.remaining[i] for s in live) / n
+        usable = sum(s.remaining[i] - (s.reserved if i else 0) for s in live) / n
         bars.append([usable, max(0, total-usable), 100-total])
         equivalent = f"{total*n/100:.2f}".replace(".", ",")
         lines.extend(["", f"{label} · {pct(total)} livre · {pct(100-total)} consumido",
@@ -66,7 +69,7 @@ def overview(accounts, limits, project, labels, now=None):
     lines.extend(["", "🎟 Resets bancados · " + count + (f" · {sum(c > 0 for c in credits)} conta(s)" if sum(credits) else "")])
     if expires:
         lines.append("Primeiro expira " + renewal(min(expires), now))
-    hours = sum(s.hours_full * s.remaining[1]/100 for s in live)
+    hours = sum(s.hours_full * (s.remaining[1] - s.reserved)/100 for s in live)
     minutes = round(hours * 60)
     days, rest = divmod(minutes, 1440)
     source = "observado" if live and all(s.measured for s in live) else "inclui estimativa inicial de 48h"

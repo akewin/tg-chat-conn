@@ -210,6 +210,30 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.service.route, selected)
         self.b.start_turn.assert_not_called()
 
+    async def test_effort_keeps_model(self):
+        self.b.thread.update(model="example", reasoningEffort="high")
+        self.b.models = AsyncMock(return_value={"data":[dict(model="example", defaultReasoningEffort="high",
+            supportedReasoningEfforts=[dict(reasoningEffort=e) for e in ("low","high","xhigh","max","future")])]})
+        await self.enter()
+        keys = self.keys(await self.command("/esforco"))
+        self.assertIn("Extra alto", keys)
+        self.assertIn("Future", keys)
+        await self.click(keys["Máximo"])
+        self.assertEqual(self.ctx.user_data["link"].preference, ("example","max","fixed"))
+        keys = self.keys(await self.command("/effort"))
+        temp = self.keys(await self.click(keys["📌 Nesta conversa"]))
+        await self.click(temp["Baixo"])
+        self.assertEqual(self.ctx.user_data["link"].preference, ("example","low","once"))
+        await self.command("/esforco auto")
+        self.assertEqual(self.ctx.user_data["link"].preference, ("example","high","fixed"))
+        await self.command("/esforco máximo 1x")
+        self.assertEqual(self.ctx.user_data["link"].preference, ("example","max","once"))
+        from core.desktop_rpc import DesktopError
+        with self.assertRaisesRegex(DesktopError, "Esforço indisponível"):
+            await self.command("/effort ultra")
+        self.assertEqual(self.ctx.user_data["link"].preference, ("example","max","once"))
+        self.b.start_turn.assert_not_called()
+
     async def test_model_panel(self):
         self.b.models = AsyncMock(return_value={"data":[dict(model="example", supportedReasoningEfforts=[
             dict(reasoningEffort="high")])]})
@@ -288,8 +312,8 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
     async def test_changes_and_account_cache(self):
         menu = self.keys(await self.command("/menu"))
         page = await self.click(menu["✨ Novidades"])
-        self.assertIn("1.28.1", page.args[0])
-        self.assertIn("1.28.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
+        self.assertIn("1.37.1", page.args[0])
+        self.assertIn("1.37.0", (await self.click(self.keys(page)["Anterior ➡️"])).args[0])
         await self.command("/accounts")
         count = self.b.wait.await_count
         self.assertGreater(count, 0)
@@ -1123,6 +1147,33 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Esgotadas · 1", page)
         self.assertIn("Não verificadas · 1", page)
 
+    async def test_private_global_account(self):
+        from core.conversation_routes import global_route
+        from core.desktop_rpc import DesktopError
+        from core.telegram_settings import set_global_account, global_account
+        await self.service.permission(42, self.service.routes(42)[0], True)
+        a, b = self.service.routes(42)
+        await self.enter()
+        page = await self.click(self.keys(await self.account_options())["🌐 Conta global"])
+        review = await self.click(self.keys(page)[a.title])
+        await self.click(self.keys(review)["✅ Definir conta global"])
+        self.assertEqual(global_route(self.service, 42), a)
+        self.assertEqual(self.service.route, b)
+        ask = await self.click(self.keys(await self.command("/refresh"))["🌐 Seguir global"])
+        await self.click(self.keys(ask)["✅ Seguir global"])
+        await self.command("pedido")
+        self.assertEqual(self.service.route, a)
+        view = self.ctx.user_data["link"]
+        self.service._check_private_global(42, a, view)
+        set_global_account(self.gate, 42, b, global_account(self.gate, 42, self.scope))
+        with self.assertRaises(DesktopError):
+            self.service._check_private_global(42, a, view)
+        await self.service.permission(42, b, False)
+        with self.assertRaises(DesktopError):
+            await self.service.replacement(42, view, priority=True, follow=True)
+        self.a.start_turn.assert_not_called()
+        self.b.start_turn.assert_not_called()
+
     async def enable_priority(self):
         await self.service.permission(42, self.service.routes(42)[0], True)
         prompt = await self.click(self.keys(await self.enter())["⚡ Sempre usar a mais prioritária"])
@@ -1235,6 +1286,16 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(DesktopError):
                 await self.click(self.keys(confirm)["Enviar e consultar manualmente"])
             self.b.start_turn.assert_not_called()
+
+    async def test_literal_prompt(self):
+        await self.enter()
+        prompt = "  continue\n\n  ação 🚀  "
+        prepared = await self.command(prompt)
+        await self.click(self.keys(prepared)["Enviar e consultar manualmente"])
+        await asyncio.gather(*self.data["reply_tasks"])
+        self.b.start_turn.assert_awaited_once()
+        self.assertEqual(self.b.start_turn.await_args.args[0], "original")
+        self.assertEqual(self.b.start_turn.await_args.args[-1], prompt)
 
     async def test_next_message_while_busy_survives_until_explicit_consent(self):
         await self.enter()

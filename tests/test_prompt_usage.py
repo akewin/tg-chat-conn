@@ -36,6 +36,27 @@ class Events(unittest.IsolatedAsyncioTestCase):
         rpc.meter.update(usage(30,30))
         self.assertEqual(rpc.meter.total[0],160)
 
+    async def test_inherited_pair_and_diagnostics(self):
+        from core.prompt_usage import effective_pair
+        from bot.turn_report import token_rows
+        rpc = ConversationRPC(None)
+        rpc.defaults = ("other", "medium")
+        rpc.models = AsyncMock(return_value={"data":[dict(model="sample",
+            supportedReasoningEfforts=[dict(reasoningEffort="high")])]})
+        original = ("sample", "high")
+        self.assertEqual((await effective_pair(rpc, original, ()))[0], original)
+        with self.assertRaises(DesktopError):
+            await effective_pair(rpc, ("sample", "low"), ())
+        self.assertEqual((await effective_pair(rpc, original, ("other","low","once")))[0], ("other","low"))
+        m = Meter("client","chat",original)
+        for _ in range(2):
+            m.update(usage(50,50))
+            m.observe_item(dict(type="mcpToolCall", id="a", arguments={"text":"secret"}))
+        m.publish(True)
+        self.assertEqual((m.measurements,len(m.tools)), (1,1))
+        self.assertIn("Ações de ferramentas · 1", str(token_rows(m)))
+        self.assertNotIn("secret", m.text())
+
     async def test_rpc_options(self):
         rpc = ConversationRPC(None)
         rpc.ready, rpc.bound = True, "chat"
@@ -69,6 +90,23 @@ class Session(unittest.IsolatedAsyncioTestCase):
             await self.service.running[1]
         self.assertEqual(self.b.turn_options,dict(model="sample",effort="high"))
         self.assertEqual(choice(*self.args), ("sample","low","fixed"))
+
+    async def test_recent_account_only_breaks_exact_tie(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from core.prompt_usage import recent_account
+        import time
+        route = self.service.route
+        save_meter(self.service, 42, self.view, route, SimpleNamespace(total=[123], delta=None), "turn")
+        self.assertEqual(recent_account(*self.args, time.time()), route.tag)
+        self.assertIsNone(recent_account(*self.args, time.time()+601))
+        from core.limit_display import Availability
+        current = Availability("", (0, 1, -90, -80), "", (90,80,None), "", True)
+        other = self.service.routes(42)[0]
+        with patch.object(self.service, "_quota", return_value=(self.service.session,current)), patch.object(
+                self.service, "_candidates", return_value=[(other,"login",current)]):
+            with patch.object(self.service, "topic_session", side_effect=AssertionError("troca desnecessária")):
+                self.assertIsNone(await self.service.replacement(42,self.view,priority=True))
 
     async def test_pin_rolling_scope_and_dedup(self):
         from time import time

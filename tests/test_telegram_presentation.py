@@ -15,6 +15,37 @@ def labels(body, kind):
     return [raw[2*start:2*end].decode("utf-16-le") for style, start, end in body.spans if style == kind]
 
 
+class WeeklyWarning(unittest.TestCase):
+    def test_compact_risk_and_native_fallback(self):
+        from types import SimpleNamespace
+        from bot.desktop_alerts import weekly_warning
+        from bot.telegram_rich import content
+        from core.usage_goals import Goal
+        now = 1800000000
+        target = now + 131 * 60
+        status = SimpleNamespace(remaining=(95, 3), target=target, forecast_until=target,
+                                 goal=Goal(3, now, target, 1.31, (0, 13.45)),
+                                 risk="⚠️ Atraso estimado de 7min · ritmo observado")
+        text = "🎯 Risco de sobrar saldo semanal\n\n👤 Exemplo · Business\n\n" + weekly_warning(status, now)
+        html = content(text)
+        visible, details = html.split("<details>")
+        self.assertIn("<blockquote>", visible)
+        for value in ("0,14 pp", "1,37 pp/h", "0 pp/h", "sem confirmação", "2h 11min"):
+            self.assertIn(value, visible)
+        self.assertIn("13,45h", details)
+        self.assertIn("Em 1h", details)
+        self.assertNotIn("Em 5h", text)
+        self.assertNotIn("pp/dia", text)
+        self.assertIn("Real · 0 pp/h", text)
+        self.assertTrue(styled(text)["entities"])
+        status.goal = Goal(3, target + 60, target, 1, None)
+        self.assertIn("só renova", weekly_warning(status, now))
+        status.goal = Goal(3, now, now + 2*86400, 1, None)
+        self.assertIn("aguardando", weekly_warning(status, now))
+        status.goal = None
+        self.assertIn(status.risk, weekly_warning(status, now))
+
+
 class Answers(unittest.TestCase):
     def test_mobile_results_and_entities(self):
         table = ("| Verificação | Resultado |\n|---|---|\n| Backend | ✅ 199/199 |\n"

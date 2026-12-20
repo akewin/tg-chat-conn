@@ -6,6 +6,40 @@ from core.usage_goals import Goal, daily_goals, goal_summary, recent
 
 
 class Goals(unittest.TestCase):
+    def test_telegram_pace_and_capacity(self):
+        from bot.limit_cards import pace_line, limit_card
+        from bot.telegram_rich import limits_html
+        from core.usage_goals import window_share
+        data = dict(rateLimits=dict(primary=dict(windowDurationMins=300, usedPercent=0, resetsAt=18000),
+                                    secondary=dict(windowDurationMins=10080, usedPercent=40, resetsAt=360000)))
+        def status(rate, hours=60):
+            return availability(data, 0, target=hours*3600, actual=(rate, 12))
+        self.assertIn("────●──── 🟢 1× · ideal", pace_line(status(1)))
+        self.assertIn("───●┼──── 🟡 0,75× · +20h", pace_line(status(.75)))
+        self.assertIn("🟠 1,5× · −20h", pace_line(status(1.5)))
+        self.assertIn("parado", pace_line(status(0)))
+        blocked = status(5, 12)
+        self.assertEqual(blocked.goal.minimum_left, 15)
+        self.assertIn("🔴 1× · +6h", pace_line(blocked))
+        card = limit_card(blocked, 0, compact=True)
+        self.assertIn("Sobra mínima estimada · 15 pp", card)
+        self.assertIn("<code>────●────</code>", limits_html(card))
+        from bot.desktop_usage import pages
+        from bot.telegram_rich import EXPAND
+        for detailed in (False, True):
+            page, = pages(["Teste\nSessão de limites\n..."], rows=[("tag", blocked, 0)], detailed=detailed)
+            self.assertEqual(page.count("────●────"), 1)
+            self.assertIn("────●────", page.partition(EXPAND)[0])
+        self.assertEqual(blocked.goal.projected(12*3600, 5), 40)
+        self.assertEqual(blocked.goal.projected(18*3600, 5), 60)
+        self.assertEqual(status(5, 10).goal.minimum_left, 30)
+        self.assertIn("Aguardando histórico", pace_line(availability(data, 0, target=36000)))
+        points = [[i*900, 100-i*5, 360000, 100-i*25] for i in range(5)]
+        resets = {str(p[0]): 18000 for p in points}
+        self.assertEqual(window_share(points, resets), 20)
+        resets["3600"] = 19000
+        self.assertEqual(window_share(points, resets), 15)
+
     def test_pause_deadline_and_cap(self):
         status = availability(dict(rateLimits=dict(
             primary=dict(windowDurationMins=300, usedPercent=100, resetsAt=7200),
