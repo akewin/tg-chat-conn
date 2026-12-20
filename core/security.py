@@ -11,6 +11,9 @@ from core.desktop_rpc import DesktopError
 
 LEVELS = ("Padrão", "Protegido", "Restrito")
 EDIT_ERRORS = {
+    "remote_watch": "Não foi possível monitorar a pasta. Comando bloqueado.",
+    "remote_no": "Comando recusado pelo usuário. Nada executado.",
+    "remote_changed": "Projeto ou comando alterado durante a revisão. Nada executado.",
     "edit_size": "Edição acima de 16.000 caracteres no total de caminho, trecho original e substituição.",
     "edit_pages": "Prévia acima de 16 partes.",
     "edit_missing": "Trecho original não encontrado.",
@@ -25,7 +28,9 @@ EDIT_ERRORS = {
     "rpc_invalid": "Evento inválido ou grande demais no canal do Codex.",
     "rpc_turn": "Evento final de outra conversa ou turno.",
 }
-EVENTS = {**EDIT_ERRORS, "cycles": "Ciclos · configuração alterada", "cycle_attempt": "Ciclos · tentativa reservada",
+EVENTS = {**EDIT_ERRORS, "mode3": "PC · Desenvolvimento remoto autorizado",
+          "remote_check": "Telegram · verificação autorizada", "remote_commit": "Telegram · commit autorizado",
+          "cycles": "Ciclos · configuração alterada", "cycle_attempt": "Ciclos · tentativa reservada",
           "tool_read": "Projeto · consulta", "tool_approved": "Edição autorizada uma vez",
           "tool_write": "Projeto · edição gravada", "tool_denied": "Projeto · operação recusada ou falha",
           "tool_local": "Comando autorizado no PC", "tool_failed": "Comando · falha", "tool_done": "Comando · concluído",

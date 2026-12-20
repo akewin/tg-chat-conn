@@ -7,13 +7,13 @@ import sys
 OPS = ["list", "read", "search", "replace", "create", "check", "commit"]
 DESCRIPTION = ("Project-relative paths. list(path=directory or empty), read(path, line=1), "
                "search(path=directory or empty, text=literal).")
-if os.environ.get("TC_LEVEL") == "2":
+if os.environ.get("TC_LEVEL") in ("2", "3"):
     DESCRIPTION += (" replace(path, old=exact unique fragment, text=replacement), create(path,text). "
                     "Edit limit: 16000 characters combined (path + old + text). "
                     "Each edit requires single-use approval. Reviews are paginated. "
                     "check(text=python-test, python-build, dotnet-test, dotnet-build, npm-test, npm-build or git-check), "
                     "commit(text=message, only tracked files changed in this turn). "
-                    "Checks and commits require PC consent.")
+                    "Checks and commits require single-use approval.")
 else:
     OPS = OPS[:3]
     DESCRIPTION += " Read only."
@@ -26,7 +26,7 @@ TOOL = dict(name="project", description=DESCRIPTION, inputSchema={
 def request(method, params):
     if method == "initialize":
         return dict(protocolVersion=params["protocolVersion"], capabilities={"tools":{}},
-                    serverInfo={"name":"telecode","version":"1.34.2"})
+                    serverInfo={"name":"telecode","version":"1.35.0"})
     if method == "tools/list":
         return {"tools":[TOOL]}
     if method == "ping":

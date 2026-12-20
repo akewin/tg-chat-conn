@@ -206,16 +206,16 @@ class ProjectAccess(unittest.IsolatedAsyncioTestCase):
     def test_tool_describes_capabilities_without_behavior_rules(self):
         import runpy
         import os
-        for level in ("1", "2"):
+        for level in ("1", "2", "3"):
             with patch.dict(os.environ, TC_LEVEL=level):
                 tool = runpy.run_path("core/project_mcp.py")["TOOL"]
             description = tool["description"]
             self.assertNotRegex(description.lower(), r"never|retry|continue|ask the user|must|do not")
-            self.assertEqual("single-use approval" in description, level == "2")
-            self.assertEqual("replace" in tool["inputSchema"]["properties"]["op"]["enum"], level == "2")
-            if level == "2":
+            self.assertEqual("single-use approval" in description, level != "1")
+            self.assertEqual("replace" in tool["inputSchema"]["properties"]["op"]["enum"], level != "1")
+            if level != "1":
                 self.assertIn("16000", description)
-                self.assertIn("PC consent", description)
+                self.assertIn("Checks and commits require single-use approval", description)
 
     async def test_denied_expired_and_no_free_command(self):
         run = self.run_for(2, AsyncMock(return_value=False))
@@ -260,6 +260,102 @@ class ProjectAccess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(DesktopError):
             await run(dict(op="replace",path="AGENTS.md",old="rules",text="changed"))
         run.review.assert_not_awaited()
+
+    async def test_remote_topic_command_once(self):
+        bot = AsyncMock()
+        bot.id = 88
+        msg = bot.send_message.return_value
+        msg.message_id, msg.chat_id, msg.message_thread_id = 50, -400, 12
+        msg.from_user, msg.is_topic_message = NS(id=88), True
+        ctx = NS(bot=bot, bot_data={})
+        run = self.run_for(3, reviewer(ctx, "Title", NS(chat=-400, destination=12)))
+        with patch.object(access, "confirm_at_pc", side_effect=AssertionError), patch("asyncio.create_subprocess_exec") as start:
+            start.return_value = NS(returncode=0, wait=AsyncMock(return_value=0))
+            task = asyncio.create_task(run(dict(op="check", text="git-check")))
+            self.addCleanup(task.cancel)
+            async with asyncio.timeout(10):
+                while not ctx.bot_data.get("project_reviews"):
+                    if task.done():
+                        await task
+                        self.fail("Sem revisão")
+                    await asyncio.sleep(.02)
+            key = next(iter(ctx.bot_data["project_reviews"]))
+            options = bot.send_message.await_args.kwargs
+            self.assertIn("diff --check", options["text"])
+            self.assertTrue(options["protect_content"])
+            query = NS(message=msg, data=f"review:{key}:yes", answer=AsyncMock())
+            update = NS(callback_query=query, effective_user=NS(id=42), effective_chat=NS(type="supergroup", id=-400))
+            msg.message_thread_id = 99
+            await decide(update, ctx)
+            self.assertIn(key, ctx.bot_data["project_reviews"])
+            msg.message_thread_id = 12
+            await decide(update, ctx)
+            await decide(update, ctx)
+            self.assertIn("expirado", query.answer.await_args.args[0])
+            await task
+            start.assert_awaited_once()
+            self.assertIn("código 0", msg.edit_text.await_args.args[0])
+
+    async def test_remote_refusal_change_expiry_and_restricted(self):
+        review = AsyncMock(return_value=False)
+        run = self.run_for(3, review)
+        with patch("asyncio.create_subprocess_exec") as start, patch.object(access, "confirm_at_pc", return_value=False) as pc:
+            with self.assertRaisesRegex(access.EditError, "recusado pelo usuário"):
+                await run(dict(op="check", text="git-check"))
+            async def change(run, preview):
+                run.review_valid = lambda: True
+                self.path.write_text("changed")
+                return True
+            review.side_effect = change
+            with self.assertRaisesRegex(access.EditError, "alterado durante"):
+                await run(dict(op="check", text="git-check"))
+            review.side_effect = None
+            review.return_value = True
+            with self.assertRaises(DesktopError):
+                await run(dict(op="check", text="git-check"))
+            pc.assert_not_called()
+            with patch.object(security, "policy", security.Policy(2, int(access.time.time())+300, security.policy.audit)):
+                with self.assertRaises(DesktopError):
+                    await run(dict(op="check", text="git-check"))
+            pc.assert_called_once()
+            start.assert_not_awaited()
+
+    async def test_remote_build_commit_and_protection(self):
+        calls = []
+        async def approve(run, preview):
+            calls.append(preview)
+            run.review_valid = lambda: True
+            return True
+
+        run = self.run_for(3, approve)
+        await run(self.edit)
+        with patch.object(access, "confirm_at_pc", side_effect=AssertionError), patch("asyncio.create_subprocess_exec") as start:
+            start.return_value = NS(returncode=0, wait=AsyncMock(return_value=0))
+            await run(dict(op="check", text="python-build"))
+            self.assertIn("compileall", calls[-1])
+            with patch("subprocess.run",side_effect=[NS(returncode=0,stdout=b"first\nsecond\n"), NS(returncode=0)]):
+                await run(dict(op="commit",text="fix: teste"))
+            self.assertIn("commit --only", calls[-1])
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(start.await_count, 2)
+            self.assertFalse(run.files)
+            with self.assertRaises(DesktopError):
+                await run(dict(op="commit",text="fix: teste"))
+            self.assertEqual(start.await_count, 2)
+
+    async def test_remote_protected_private_and_revocation(self):
+        from bot.project_review import destination
+        async def revoke(run, preview):
+            self.assertEqual(destination(run, NS(chat=-400, destination=12)), (42, None))
+            run.review_valid = lambda: True
+            access.configure(self.gate, self.root, 2)
+            return True
+
+        run = self.run_for(3, revoke)
+        with patch.object(security, "policy", security.Policy(1, audit=security.policy.audit)), patch("asyncio.create_subprocess_exec") as start:
+            with self.assertRaises(DesktopError):
+                await run(dict(op="check", text="git-check"))
+            start.assert_not_awaited()
 
     async def test_local_check_and_staged_conflict(self):
         run = self.run_for(2, AsyncMock(return_value=True))

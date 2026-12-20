@@ -1,5 +1,11 @@
 # Telecode AI
 
+## 1.35.0 · Desenvolvimento remoto
+
+- Ative por projeto no Windows para aprovar verificações, builds e commits pelo Telegram. O nível Restrito mantém a confirmação de comandos no PC.
+- Consulte /top3 no privado ou veja as recomendações nos alertas de esgotamento.
+- A ferramenta de projeto descreve as operações disponíveis sem impor como continuar após uma recusa.
+
 ## 1.34.2 · Aprovações no Desktop
 
 - O bot confirma a espera antes de avisar e atualiza a mensagem original ao detectar o encerramento do pedido.

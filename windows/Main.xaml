@@ -434,9 +434,10 @@
                 <ComboBox Name="ProjectMode" Padding="8" Margin="0,0,0,8">
                   <ComboBoxItem Content="Conversa · somente texto"/>
                   <ComboBoxItem Content="Análise · listar, pesquisar e ler código"/>
-                  <ComboBoxItem Content="Desenvolvimento · editar e solicitar comandos"/>
+                  <ComboBoxItem Content="Desenvolvimento · comandos aprovados no PC"/>
+                  <ComboBoxItem Content="Desenvolvimento remoto · aprovar pelo Telegram"/>
                 </ComboBox>
-                <TextBlock Style="{StaticResource Note}" Text="Vale para todas as contas autorizadas nesta pasta, inclusive nos grupos. Edições exigem aprovação no privado. Testes, builds e commits exigem confirmação no PC."/>
+                <TextBlock Style="{StaticResource Note}" Text="Vale para todas as contas autorizadas nesta pasta, inclusive nos grupos. No modo remoto, aprove cada ação no tópico ou privado. No nível Restrito, comandos exigem o PC."/>
                 <Button Name="SaveMode" Style="{StaticResource Primary}" Content="Aplicar ao projeto" HorizontalAlignment="Left"/>
               </StackPanel>
             </Border>

@@ -61,7 +61,7 @@ namespace Telecode {
             if (!Confirm("Aplicar " + ModeNames[level] + " para todas as contas autorizadas em\n" + profile.Project +
                 (level == 0 ? "\n\nAcesso a arquivos desativado." :
                  "\n\nO código lido pode ser enviado à conta do Codex e ao Telegram. A filtragem de segredos é parcial." +
-                 (level == 2 ? " Edições aprovadas no privado podem mudar código executável. Revise os arquivos antes de executá-los." : "")) +
+                 (level == 3 ? "\n\nQuem controlar seu Telegram poderá aprovar testes, builds e commits com seus direitos no Windows, inclusive com a tela bloqueada. Scripts e hooks podem acessar arquivos e rede fora da pasta. No nível Restrito, comandos exigem confirmação no PC." : level == 2 ? " Edições aprovadas podem mudar código executável. Revise os arquivos antes de executá-los." : "")) +
                 "\n\nConfirme apenas para projetos confiáveis.")) return;
             bool restart = worker != null;
             if (!await Stop()) return;
@@ -77,7 +77,7 @@ namespace Telecode {
                 Say("Modo aplicado ao projeto.");
             } finally { if (restart) Start(); }
         }
-        static readonly string[] ModeNames = { "Conversa", "Análise", "Desenvolvimento" };
+        static readonly string[] ModeNames = { "Conversa", "Análise", "Desenvolvimento", "Desenvolvimento remoto" };
         async Task ReadHistory() {
             Label("ExecutionFolder").Text = profile.Project;
 #if TEST
@@ -126,7 +126,7 @@ namespace Telecode {
 #if TEST
         internal void TestProtection() {
             ReadHistory().GetAwaiter().GetResult();
-            if (Find<ComboBox>("ProjectMode").Items.Count != 3 || Find<ComboBox>("ProjectMode").SelectedIndex != 0 ||
+            if (Find<ComboBox>("ProjectMode").Items.Count != 4 || Find<ComboBox>("ProjectMode").SelectedIndex != 0 ||
                 !Label("ActiveMode").Text.Contains("Conversa")) throw new InvalidDataException("Modos do projeto");
             SavePolicy(1, Now+900, true);
             var reloaded = Profile.Load();

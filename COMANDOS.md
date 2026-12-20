@@ -115,7 +115,7 @@ Os atalhos principais funcionam sem temporizador. Durante a execução do bot, o
 
 ### Desenvolver pelo Telegram
 
-No privado, consulte **/seguranca**. O modo do projeto aparece também na confirmação de envio. No fixado, 💬 indica Conversa, 🔎 Análise e 🛠 Desenvolvimento. Para mudar, use [Segurança no Windows](WINDOWS.md#execução-pelo-telegram).
+No privado, consulte **/seguranca**. O modo do projeto aparece também na confirmação de envio. No fixado, 💬 indica Conversa, 🔎 Análise e 🛠 Desenvolvimento e 📲 Desenvolvimento remoto. Para mudar, use [Segurança no Windows](WINDOWS.md#execução-pelo-telegram).
 
 Com Desenvolvimento habilitado, abra a conversa em **/conversas** ou no tópico já vinculado. Exemplo de pedido para um projeto de teste com um arquivo de exemplo.
 
@@ -123,9 +123,9 @@ Com Desenvolvimento habilitado, abra a conversa em **/conversas** ou no tópico 
 
 1. Confira a conta, o projeto e a conversa antes de enviar. No nível Padrão, aprove no tópico de origem do grupo privado autorizado. Em **Permissões do Telegram → Aprovações**, alterne entre **No tópico** e **Só privado**. Nos níveis Protegido e Restrito, em grupos sem tópicos e em conversas privadas, a revisão aparece no privado. Verifique o caminho e cada trecho removido ou inserido.
 2. Use **Revisar próxima parte** até o fim e escolha **Aprovar uma vez** ou **Recusar** em até 120 segundos no total. Só a última parte permite gravar a edição inteira. Confira a confirmação de gravação. Se faltar confirmação, confira o arquivo antes de repetir. Sem aprovação, essa edição não é aplicada. Cada gravação aprovada é independente. Recusar a próxima não desfaz as anteriores.
-3. Se o bot solicitar uma verificação ou commit, leia o comando e a advertência no Windows. A confirmação vale por 90 segundos. Confira o resultado em **/status** e revise o diff no PC antes de executar código.
+3. Para aprovar comandos pelo celular, ative **Segurança → Execução pelo Telegram → Desenvolvimento remoto → Aplicar ao projeto** no Windows. O bot mostra o comando exato e o aviso de risco no destino de revisão. Confira o código antes de tocar em **Aprovar uma vez** em até 70 segundos. A mesma mensagem recebe o resultado. No Desenvolvimento comum ou no nível Restrito, o comando exige confirmação no PC em até 90 segundos.
 
-O bot encaminha o texto digitado sem acrescentar instruções de comportamento. A descrição da ferramenta informa as operações, os limites e as aprovações exigidas. Uma recusa vale para aquela proposta. Você pode escrever “continue” ou especificar a alteração desejada na mesma conversa. Cada nova edição exige aprovação própria. Testes e commits continuam sujeitos à confirmação no PC.
+O bot encaminha o texto digitado sem acrescentar instruções de comportamento. A descrição da ferramenta informa as operações, os limites e as aprovações exigidas. Uma recusa vale para aquela proposta. Você pode escrever “continue” ou especificar a alteração desejada na mesma conversa. Cada nova edição exige aprovação própria. A aprovação de uma edição não autoriza testes, builds ou commits.
 
 Esses botões atendem somente ao pedido iniciado pelo bot. Avisos de outras janelas do Codex continuam exigindo ação no PC.
 

@@ -22,13 +22,16 @@ def destination(run, topic):
 
 def reviewer(context, title, topic=None):
     async def ask(run, preview):
+        command = getattr(run, "command_review", False)
         pages = review_pages(preview)
+        title_text = "Autorizar comando" if command else "Revisar edição"
+        effect = "Executa uma vez com seus direitos no Windows. " if command else "A aprovação final grava todas as partes juntas. "
         run.review_address = destination(run, topic)
         chat, thread = run.review_address
         names = [run.root.name, run.route.title, title or run.view.thread_id[:8]]
         header = "\n".join(escape(check_visible(" ".join(name.split()))[:85]) for name in names)
         pending = context.bot_data.setdefault("project_reviews", {})
-        expires = min(run.deadline, time.monotonic() + 120)
+        expires = min(run.deadline, time.monotonic() + (70 if command else 120))
         run.review_message = None
         run.review_valid = lambda: run.review_address == destination(run, topic) and time.monotonic() < expires
         for index, page in enumerate(pages, 1):
@@ -39,9 +42,9 @@ def reviewer(context, title, topic=None):
             last = index == len(pages)
             action = "yes" if last else "next"
             label = "✅ Aprovar uma vez" if last else "➡️ Revisar próxima parte"
-            prompt = (f"🛠 <b>Revisar edição · {index}/{len(pages)}</b>\n\n{header}\n\n"
+            prompt = (f"🛠 <b>{title_text} · {index}/{len(pages)}</b>\n\n{header}\n\n"
                       f"<pre>{escape(page)}</pre>\n\n"
-                      "A aprovação final grava todas as partes juntas. "
+                      f"{effect}"
                       f"Restam {max(0, int(expires-time.monotonic()))} s.")
             keyboard = InlineKeyboardMarkup([[
                 InlineKeyboardButton(label, callback_data=f"review:{nonce}:{action}"),
@@ -105,7 +108,7 @@ async def decide(update, context):
             # A próxima página e a gravação revalidam o grupo, arquivo e turno no executor.
             pending.pop(parts[1])
             future.set_result(parts[2] != "no")
-            await query.answer({"yes": "Autorização recebida. Conferindo arquivo…",
+            await query.answer({"yes": "Autorização recebida. Conferindo projeto…",
                                 "next": "Abrindo próxima parte…", "no": "Recusado."}[parts[2]])
             return
     await query.answer("Pedido expirado ou inválido.")

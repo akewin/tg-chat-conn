@@ -1,5 +1,6 @@
 """Permissões locais por pareamento e pasta. Nunca aceite comandos livres."""
 import asyncio
+import hashlib
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -20,7 +21,7 @@ from core.telegram_settings import preferences, _save
 from core.usage_profiles import confirm_at_pc, scope_for
 from core.usage_rpc import clean_environment
 
-MODES = ("💬 Conversa", "🔎 Análise", "🛠 Desenvolvimento")
+MODES = ("💬 Conversa", "🔎 Análise", "🛠 Desenvolvimento", "📲 Desenvolvimento remoto")
 SOURCE = set(".py .cs .js .jsx .ts .tsx .css .scss .html .md .txt .go .java .rs .kt .swift .vue .dart .rb .php .cpp .c .h .xaml .sql".split())
 SKIP = {"node_modules", "vendor", "bin", "obj", "build", "dist", "data", "__pycache__", "runtime"}
 SENSITIVE = re.compile(r"(?i)secret|credential|password|auth\.json|private.key|token\.txt")
@@ -55,9 +56,9 @@ def configure(gate, root, level=None):
         if key not in modes:
             return 0
         entry = modes[key]
-        require(entry[1:] == folder(root)[1] and entry[0] in (1, 2))
+        require(entry[1:] == folder(root)[1] and entry[0] in (1, 2, 3))
         return entry[0]
-    require(type(level) is int and level in range(3))
+    require(type(level) is int and level in range(4))
     if level:
         modes[key] = [level, *folder(root)[1]]
     else:
@@ -244,6 +245,39 @@ def publish(root, name, path, before, after):
         temp.unlink(missing_ok=True)
 
 
+class ProjectWatch:
+    """Observe subtree writes during consent, including newly added build inputs."""
+    def __init__(self, root):
+        import ctypes
+        from ctypes import wintypes as w
+        dll = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = dll.FindFirstChangeNotificationW
+        create.argtypes = [w.LPCWSTR, w.BOOL, w.DWORD]
+        create.restype = w.HANDLE
+        self.wait = dll.WaitForSingleObject
+        self.wait.argtypes = [w.HANDLE, w.DWORD]
+        self.wait.restype = w.DWORD
+        self.close = dll.FindCloseChangeNotification
+        self.close.argtypes = [w.HANDLE]
+        self.close.restype = w.BOOL
+        # File/dir names, attributes, size, last write, creation and ACL; exclude reads.
+        self.handle = create(str(root), True, 0x15F)
+        if self.handle in (None, w.HANDLE(-1).value):
+            raise EditError("remote_watch")
+
+    def verify(self):
+        if self.wait(self.handle, 0) != 258:  # WAIT_TIMEOUT is the only unchanged result.
+            raise EditError("remote_changed")
+
+
+def command_snapshot(cmd):
+    digest = hashlib.sha256()
+    for path in [cmd[0]] + ([cmd[1]] if cmd[1].endswith("npm-cli.js") else []):
+        with open(path, "rb") as stream:
+            digest.update(hashlib.file_digest(stream, "sha256").digest())
+    return digest.digest()
+
+
 class Execution:
     def __init__(self, service, owner, route, view, review, client_id):
         self.client_id = client_id
@@ -304,7 +338,7 @@ class Execution:
             await self.guard()
             security.policy.audit.history("tool_read")
             return result
-        require(self.level == 2)
+        require(self.level in (2, 3))
         if op in ("replace", "create"):
             path, before, after, preview = plan(self.root, op, name, args)
             require(self.review)
@@ -339,6 +373,29 @@ class Execution:
         return await self.check(op, args["text"])
 
     async def check(self, op, text):
+        self.watch = None
+        self.command_review = self.level == 3 and security.policy.level in (0, 1)
+        self.review_message = self.review_valid = None
+        outcome = "⚠️ Execução sem confirmação. Confira o estado do projeto."
+        try:
+            outcome = await self._command(op, text)
+            return outcome
+        except EditError as exc:
+            outcome = "🔒 " + str(exc)
+            raise
+        finally:
+            if self.watch:
+                self.watch.close(self.watch.handle)
+                self.watch = None
+            self.command_review = False
+            if self.review_message:
+                try:
+                    await asyncio.wait_for(self.review_message.edit_text(outcome, reply_markup=None), 3)
+                except Exception:
+                    pass
+                self.review_message = None
+
+    async def _command(self, op, text):
         started = time.monotonic()
         require(isinstance(text, str))
         if op == "commit":
@@ -358,11 +415,27 @@ class Execution:
                   "Executa fora do isolamento com seus direitos no Windows. Scripts e hooks podem acessar a rede "
                   "e outros arquivos. Confira o código antes de autorizar. Executar uma vez?")
         require(len(prompt) < 1450)
-        if self.review:
-            await self.review.local(self, op)
-        await self.guard()
-        with self._waiting("Aguardando aprovação no PC"):
-            require(await asyncio.to_thread(confirm_at_pc, prompt, "Telecode AI · Aprovação local"))
+        if self.command_review:
+            require(self.review)
+            protection = security.policy.level
+            self.watch = ProjectWatch(self.root)
+            snapshot = await asyncio.to_thread(command_snapshot, cmd)
+            await self.guard()
+            require(security.policy.level == protection)
+            preview = safe(subprocess.list2cmdline(cmd) + "\n\n⚠️ Scripts e hooks podem acessar arquivos "
+                           "e rede fora do projeto, mesmo com a tela bloqueada.")
+            where = getattr(self.review, "__dict__", {}).get("location")
+            with self._waiting("Aguardando aprovação " + (where(self) if where else "no Telegram")):
+                if not await self.review(self, preview):
+                    raise EditError("remote_no")
+            await self.guard()
+            require(self.review_valid and self.review_valid() and security.policy.level == protection)
+        else:
+            if self.review:
+                await self.review.local(self, op)
+            await self.guard()
+            with self._waiting("Aguardando aprovação no PC"):
+                require(await asyncio.to_thread(confirm_at_pc, prompt, "Telecode AI · Aprovação local"))
         await self.guard()
         if op == "commit":
             for p, (before, after) in self.files.items():
@@ -383,8 +456,16 @@ class Execution:
             await self.guard()
             for p, (_, after) in self.files.items():
                 require(read(resolve(self.root, p.relative_to(self.root).as_posix())) == after)
+        if self.command_review:
+            if snapshot != await asyncio.to_thread(command_snapshot, cmd):
+                raise EditError("remote_changed")
+            await self.guard()
+            require(security.policy.level == protection and self.review_valid())
+            for p, (_, after) in self.files.items():
+                require(read(resolve(self.root, p.relative_to(self.root).as_posix())) == after)
+            self.watch.verify()
         require(self.deadline - time.monotonic() > 65 and time.monotonic() - started < 100)
-        security.policy.audit.history("tool_local")
+        security.policy.audit.history("remote_" + op if self.command_review else "tool_local")
         proc = await asyncio.create_subprocess_exec(*cmd, cwd=self.root, env=env,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW)

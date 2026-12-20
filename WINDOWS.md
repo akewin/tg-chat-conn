@@ -78,6 +78,11 @@ Ao abrir uma sessão restrita, retomar após bloqueio ou trocar de nível, o bot
 | 💬 Conversa | Padrão. Continua a sessão original por texto, sem a ferramenta de projeto. Também é o modo do script. |
 | 🔎 Análise | Lista, pesquisa e lê arquivos de código e documentação em UTF-8. |
 | 🛠 Desenvolvimento | Inclui Análise. Cria arquivos em pastas existentes ou substitui um trecho único por aprovação única no tópico autorizado ou no privado. Pode solicitar verificações e commits no Windows. |
+| 📲 Desenvolvimento remoto | Inclui Desenvolvimento e permite aprovar cada comando listado pelo Telegram. O nível Restrito mantém os comandos no PC. |
+
+**Ativação local por projeto.** Escolha Desenvolvimento remoto somente para pastas confiáveis. Quem controlar seu Telegram poderá autorizar execução com seus direitos, mesmo com a tela bloqueada. O PC precisa estar acordado, conectado e com o bot aberto. O nível Padrão usa o tópico autorizado ou o privado conforme a preferência em Permissões. O Protegido usa o privado. Para retirar a autorização remota, volte a Desenvolvimento ou Conversa no Windows.
+
+**Revisão de comandos.** A aprovação vale uma vez por até 70 segundos e fica vinculada ao pedido, conta, conversa, turno, destino e mensagem. O bot verifica o executável e monitora alterações na árvore do projeto durante a revisão. Alterações detectadas, inclusive de outros processos, podem invalidar o pedido. Confira o estado em /status antes de solicitar outra revisão. O monitor não isola scripts, dependências externas, destinos de links nem arquivos alterados depois da última verificação. A auditoria registra o tipo de autorização e o resultado sem guardar o comando.
 
 O modo é vinculado ao pareamento e à identidade da pasta. Vale para todas as contas já autorizadas nela, inclusive em tópicos e após troca automática. Não amplia permissões de conta ou acesso a outras conversas. As verificações do grupo e da sessão restrita continuam valendo. Uma troca de pasta, conta, turno ou conteúdo durante a revisão pode invalidar o pedido.
 
@@ -85,7 +90,7 @@ O modo é vinculado ao pareamento e à identidade da pasta. Vale para todas as c
 
 **Comandos.** Não há terminal livre. O conjunto permitido inclui testes e builds Python, .NET e npm, além de git-check e commit de até dez arquivos rastreados alterados neste turno. O commit exige conteúdo inicial compatível com o HEAD e ausência de alterações preparadas nesses arquivos. Novos arquivos precisam ser adicionados pelo PC. Os comandos partem da raiz do projeto, têm limite de 60 segundos para o processo principal e devolvem apenas o código de saída. Dependências e ferramentas precisam estar instaladas.
 
-**Antes de confirmar no Windows**, confira o comando e revise os scripts, hooks e alterações locais. Esses processos rodam com seus direitos no Windows, fora do isolamento do Codex, e podem acessar a rede ou arquivos fora do projeto. Um script pode iniciar outros processos. O prazo do processo principal não garante que eles terminem. Recuse se não puder validar o projeto ou o comando.
+**Antes de confirmar no Windows ou Telegram**, confira o comando e revise os scripts, hooks e alterações locais. Esses processos rodam com seus direitos no Windows, fora do isolamento do Codex, e podem acessar a rede ou arquivos fora do projeto. Um script pode iniciar outros processos. O prazo do processo principal não garante que eles terminem. Recuse se não puder validar o projeto ou o comando.
 
 ### Auditoria de acessos
 
