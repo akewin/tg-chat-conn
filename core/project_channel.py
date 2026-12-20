@@ -53,7 +53,7 @@ class Channel:
                 except EditError as exc:
                     result = False, str(exc)
                 except Exception:
-                    result = False, "Recusado, indisponível ou conteúdo protegido. Não repita automaticamente."
+                    result = False, "Operação não confirmada. Acesso restrito ou falha na execução."
                 writer.write(json.dumps(result).encode() + b"\n")
                 await writer.drain()
         except (ValueError, TypeError, OSError, TimeoutError):

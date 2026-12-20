@@ -190,7 +190,7 @@ class ProjectAccess(unittest.IsolatedAsyncioTestCase):
 
     async def test_fresh_review_after_refusal_uses_current_file(self):
         denied = self.run_for(2, AsyncMock(return_value=False))
-        with self.assertRaisesRegex(access.EditError, "nova revisão"):
+        with self.assertRaisesRegex(access.EditError, "recusada pelo usuário"):
             await denied(self.edit)
         self.assertEqual(self.path.read_text(), "first\nsecond\n")
         self.path.write_text("changed\nsecond\n")
@@ -203,16 +203,19 @@ class ProjectAccess(unittest.IsolatedAsyncioTestCase):
         fresh.review.assert_awaited_once()
         self.assertEqual(self.path.read_text(), "edited\nsecond\n")
 
-    def test_tool_explains_new_review_only_for_development(self):
+    def test_tool_describes_capabilities_without_behavior_rules(self):
         import runpy
         import os
         for level in ("1", "2"):
             with patch.dict(os.environ, TC_LEVEL=level):
                 tool = runpy.run_path("core/project_mcp.py")["TOOL"]
-            self.assertEqual("fresh review" in tool["description"], level == "2")
+            description = tool["description"]
+            self.assertNotRegex(description.lower(), r"never|retry|continue|ask the user|must|do not")
+            self.assertEqual("single-use approval" in description, level == "2")
+            self.assertEqual("replace" in tool["inputSchema"]["properties"]["op"]["enum"], level == "2")
             if level == "2":
-                self.assertIn("generic continue is insufficient", tool["description"])
-                self.assertIn("Never automatically retry", tool["description"])
+                self.assertIn("16000", description)
+                self.assertIn("PC consent", description)
 
     async def test_denied_expired_and_no_free_command(self):
         run = self.run_for(2, AsyncMock(return_value=False))

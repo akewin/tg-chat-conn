@@ -1287,6 +1287,16 @@ class TelegramMenu(unittest.IsolatedAsyncioTestCase):
                 await self.click(self.keys(confirm)["Enviar e consultar manualmente"])
             self.b.start_turn.assert_not_called()
 
+    async def test_literal_prompt(self):
+        await self.enter()
+        prompt = "  continue\n\n  ação 🚀  "
+        prepared = await self.command(prompt)
+        await self.click(self.keys(prepared)["Enviar e consultar manualmente"])
+        await asyncio.gather(*self.data["reply_tasks"])
+        self.b.start_turn.assert_awaited_once()
+        self.assertEqual(self.b.start_turn.await_args.args[0], "original")
+        self.assertEqual(self.b.start_turn.await_args.args[-1], prompt)
+
     async def test_next_message_while_busy_survives_until_explicit_consent(self):
         await self.enter()
         await self.command("inicial")

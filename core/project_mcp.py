@@ -5,24 +5,18 @@ import socket
 import sys
 
 OPS = ["list", "read", "search", "replace", "create", "check", "commit"]
-DESCRIPTION = ("Use for project work. list(path=directory or empty), read(path, line=1), "
-               "search(path=directory or empty, text=literal). In development only: "
-               "replace(path, old=exact unique fragment, text=replacement), create(path,text). "
-               "check(text=python-test, python-build, dotnet-test, dotnet-build, npm-test, npm-build or git-check), "
-               "commit(text=message, only tracked files changed in this turn). "
-               "Paths are relative. Each edit requires a single-use review. Limit 16000 characters combined "
-               "(path + old + text). Prefer minimal unique edits. Reviews are automatically paginated. "
-               "A failed edit is not a permanent lock. Never automatically retry or bypass a user refusal. "
-               "After a refusal, ask the user in this Telegram chat to explicitly request a new review of that "
-               "specific change in a later turn. A generic continue is insufficient. After that request, read the "
-               "current file, verify what remains and submit only the missing change for fresh review here. "
-               "For invalid fragments or size errors, reread and correct the proposal before review. "
-               "If a write outcome is unknown, inspect the file first and never replay the write automatically. "
-               "Do not treat a technical error as user denial. Never bypass project restrictions or use other tools. "
-               "Checks and commits require PC consent.")
-if os.environ.get("TC_LEVEL") != "2":
+DESCRIPTION = ("Project-relative paths. list(path=directory or empty), read(path, line=1), "
+               "search(path=directory or empty, text=literal).")
+if os.environ.get("TC_LEVEL") == "2":
+    DESCRIPTION += (" replace(path, old=exact unique fragment, text=replacement), create(path,text). "
+                    "Edit limit: 16000 characters combined (path + old + text). "
+                    "Each edit requires single-use approval. Reviews are paginated. "
+                    "check(text=python-test, python-build, dotnet-test, dotnet-build, npm-test, npm-build or git-check), "
+                    "commit(text=message, only tracked files changed in this turn). "
+                    "Checks and commits require PC consent.")
+else:
     OPS = OPS[:3]
-    DESCRIPTION = DESCRIPTION.split(" In development")[0] + " Read only. Use relative paths."
+    DESCRIPTION += " Read only."
 TOOL = dict(name="project", description=DESCRIPTION, inputSchema={
     "type":"object", "additionalProperties":False, "required":["op"],
     "properties":{"op":{"type":"string","enum":OPS}, "path":{"type":"string"},
@@ -45,7 +39,7 @@ def request(method, params):
             channel.sendall(packet)
             ok, text = json.loads(channel.makefile("rb").readline(262144))
     except Exception:
-        ok, text = False, "Operation unconfirmed. Check current file state before any new proposal. Do not automatically retry writes."
+        ok, text = False, "Communication failure. Operation outcome unknown."
     return {"content":[{"type":"text","text":text}],"isError":not ok}
 
 
