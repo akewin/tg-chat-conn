@@ -145,7 +145,9 @@ async def live_status(service, owner, visible, legacy=()):
                 if thread.get("id") != tid or not service._in_scope(thread) or thread.get("attachedToThreadId"):
                     continue
                 state = thread.get("status") or {}
-                flags = state.get("activeFlags") or []
+                flags = state.get("activeFlags")
+                if not isinstance(flags, list):
+                    continue
                 if state.get("type") == "active":
                     result[tid] = (account.active, "approval" if "waitingOnApproval" in flags else
                                    "question" if "waitingOnUserInput" in flags else "active")

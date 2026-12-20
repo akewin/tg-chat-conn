@@ -252,6 +252,25 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.message.reply_text.await_args.kwargs["protect_content"])
         self.assertIn("Mensagem original", self.message.reply_text.await_args.args[0])
 
+    async def test_confirmed_approval_edits_original_only_after_resolution(self):
+        self.bot.send_message.return_value.message_id = 761
+        self.live.return_value = {self.tid: (self.item.tag, "approval")}
+        await self.tick()
+        self.bot.send_message.assert_not_awaited()
+        self.monitor.approval_since[self.tid, self.item.turn, self.item.tag] -= 6
+        await self.tick()
+        self.monitor.recent.clear()
+        await self.tick()
+        self.live.return_value = {}
+        await self.tick()
+        self.bot.edit_message_text.assert_not_awaited()
+        self.live.return_value = {self.tid: (self.item.tag, "active")}
+        await self.tick()
+        await self.tick()
+        self.bot.send_message.assert_awaited_once()
+        self.bot.edit_message_text.assert_awaited_once()
+        self.assertEqual(self.bot.edit_message_text.await_args.kwargs["message_id"], 761)
+
     async def test_waiting_changes_and_legacy_visibility(self):
         self.rows[self.tid] = replace(self.item, tag=None)
         for event, label in [("question", "resposta"), ("approval", "Aprovação"), ("visible", "Falha")]:
@@ -259,6 +278,8 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
             if event == "visible":
                 self.rows[self.tid] = replace(self.rows[self.tid], status="failed")
             await self.tick()
+            if event == "approval":
+                self.monitor.approval_since[self.tid, self.item.turn, self.item.tag] -= 6
             await self.tick()
             self.assertIn(label, self.bot.send_message.await_args.kwargs["text"])
         self.assertEqual(self.bot.send_message.await_count, 3)
@@ -410,8 +431,7 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         self.live.side_effect = DesktopError("indisponível")
         await self.tick()
         await self.tick()
-        self.bot.send_message.assert_awaited_once()
-        self.assertIn("Aprovação", self.bot.send_message.await_args.kwargs["text"])
+        self.bot.send_message.assert_not_awaited()
         fire(hook_event_name="PreToolUse", tool_name="request_user_input_async")
         await self.tick()
         self.assertIn("resposta", self.bot.send_message.await_args.kwargs["text"])
