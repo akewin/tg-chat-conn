@@ -94,6 +94,10 @@ def register_stream_callbacks(app_server_client) -> None:
         if not stream:
             return
         kind = item.get("type")
+        from core.turn_media import computer_item
+        if computer_item(item):
+            stream["activity"] = "Usando o computador"
+            return
         if kind == "collabAgentToolCall":
             stream["activity"] = "Coordenando agentes"
             agents = stream.setdefault("agents", {})
@@ -118,8 +122,15 @@ def register_stream_callbacks(app_server_client) -> None:
         stream = active_streams.get(thread_id)
         if not stream:
             return
+        if item.get("type") in ("agentMessage", "imageGeneration", "mcpToolCall"):
+            from bot.turn_feed import visible
+            part = visible(item)
+            if part and part["type"] != "userMessage":
+                stream.setdefault("public", []).append(part)
         if item.get("type") == "collabAgentToolCall":
             on_item_started(thread_id, item)
+        if item.get("type") == "imageGeneration":
+            stream.setdefault("generated", []).append(item)
         if item.get("type") == "agentMessage":
             content = item.get("text") or stream.get("text", "")
             if content:
@@ -278,73 +289,23 @@ def _mark_chat_read(thread_id):
 
 # ─── Detecção de imagens geradas ───
 
-def _find_generated_images(project_dir: str, start_time: float, text_output: str) -> List[Path]:
-    """Busca imagens criadas no turno ou citadas no texto."""
-    found: List[Path] = []
-    seen: Set[str] = set()
+def _find_generated_images(project_dir, thread_id, text, generated):
+    from core.turn_media import public_photos
+    items = [*generated, {"type": "agentMessage", "text": text}]
+    return list(public_photos({"items": items}, Path(project_dir), Config.CODEX_HOME,
+                              thread_id, include_user=False))[:10]
 
-    # 1. Busca imagens Markdown e caminhos explícitos no texto
-    md_img_pat = r'!\[.*?\]\((.*?)\)'
-    for m in re.findall(md_img_pat, text_output):
-        clean_path = m.strip().strip('"').strip("'")
-        p = Path(clean_path)
-        if not p.is_absolute():
-            p = (Path(project_dir) / clean_path).resolve()
-        if p.is_file() and str(p) not in seen:
-            seen.add(str(p))
-            found.append(p)
 
-    # 2. Busca referências a caminhos de arquivos no texto
-    path_pat = r'([A-Za-z0-9_.\-\\/]+\.(?:png|jpg|jpeg|webp|gif|svg))'
-    for m in re.findall(path_pat, text_output, re.IGNORECASE):
-        clean_path = m.strip().strip('`').strip('"').strip("'")
-        p = Path(clean_path)
-        if not p.is_absolute():
-            p = (Path(project_dir) / clean_path).resolve()
-        if p.is_file() and str(p) not in seen:
-            seen.add(str(p))
-            found.append(p)
+async def _send_images_to_user(bot, chat_id, images):
+    from telegram import InputMediaPhoto
+    if not Config.is_user_allowed(chat_id):
+        return
+    if len(images) == 1:
+        await bot.send_photo(chat_id=chat_id, photo=images[0][1], caption="Codex", protect_content=True)
+    elif images:
+        await bot.send_media_group(chat_id=chat_id, media=[InputMediaPhoto(media=p) for _, p in images],
+                                   protect_content=True)
 
-    # 3. Verifica imagens criadas ou alteradas recentemente na pasta do projeto
-    try:
-        p_dir = Path(project_dir)
-        if p_dir.is_dir():
-            for f in p_dir.glob("*"):
-                if f.is_file() and f.suffix.lower() in IMAGE_EXTENSIONS:
-                    try:
-                        mtime = f.stat().st_mtime
-                        if mtime >= (start_time - 2.0) and str(f) not in seen:
-                            seen.add(str(f))
-                            found.append(f)
-                    except Exception:
-                        pass
-    except Exception as e:
-        logger.debug(f"Erro ao buscar imagens no projeto: {e}")
-
-    return found
-
-async def _send_images_to_user(bot: Bot, chat_id: int, images: List[Path]) -> None:
-    """Envia imagens à conversa no Telegram."""
-    for img in images[:5]:  # limita a 5 imagens por turno
-        try:
-            if img.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
-                with open(img, "rb") as photo_f:
-                    await bot.send_photo(
-                        chat_id=chat_id,
-                        photo=photo_f,
-                        caption=f"🖼️ Gerada: `{img.name}`",
-                        parse_mode="Markdown"
-                    )
-            else:
-                with open(img, "rb") as doc_f:
-                    await bot.send_document(
-                        chat_id=chat_id,
-                        document=doc_f,
-                        caption=f"📄 Arquivo: `{img.name}`",
-                        parse_mode="Markdown"
-                    )
-        except Exception as e:
-            logger.warning(f"Falha ao enviar imagem {img}: {e}")
 
 # ─── Comandos ───
 
@@ -902,11 +863,23 @@ async def execute_turn(
         _save_chat_info(state_for_status, thread_id, last_status=status or "completed", unread=True, completed_at=int(time.time()), last_activity=time.time(), last_agents=stream_state.get("agents", {}))
         title_map = await _chat_titles({thread_id: chat_info}, None)
         title = title_map.get(thread_id) or chat_info.get("name") or f"Conversa {thread_id[:8]}"
-        final_text = f"💬 {title}\n\n{final_text}"
-
         # Exibe a resposta completa separadamente do progresso temporário.
         from bot.handlers.usage_handlers import brief_usage
         usage_footer = await brief_usage(app_server_client)
+        from bot.turn_feed import PrivateFeed, parts, show
+        items = list(stream_state.get("public", []))
+        if not any(item.get("text") == final_text for item in items):
+            items.append(dict(type="agentMessage", text=final_text))
+        sent_media = False
+        try:
+            output = await asyncio.to_thread(parts, items, Path(proj_dir), Config.CODEX_HOME, thread_id)
+            if any(not key.startswith("t") for key, _ in output):
+                feed = PrivateFeed(bot, chat_id, proj_dir, thread_id)
+                await show(feed, items, set(), output=output)
+                sent_media = True
+        except Exception as exc:
+            logger.warning("Entrega de mídia incompleta (%s)", type(exc).__name__)
+        final_text = f"💬 {title}" if sent_media else f"💬 {title}\n\n{final_text}"
         chunks = [final_text[i:i+3300] + "\n\n" + usage_footer for i in range(0, len(final_text), 3300)]
         for index, chunk in enumerate(chunks):
             try:
@@ -926,7 +899,8 @@ async def execute_turn(
 
         # ─── Detecção e envio automático de imagens ───
         try:
-            generated_images = _find_generated_images(proj_dir, start_time, final_text)
+            generated_images = [] if sent_media else await asyncio.to_thread(
+                _find_generated_images, proj_dir, thread_id, final_text, stream_state.get("generated", []))
             if generated_images:
                 await _send_images_to_user(bot, chat_id, generated_images)
         except Exception as e:

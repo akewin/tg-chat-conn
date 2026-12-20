@@ -4,3 +4,4 @@ requests>=2.31.0
 wsproto>=1.2,<2
 pillow==13.0.0
 tzdata==2026.6
+playwright==1.66.1
