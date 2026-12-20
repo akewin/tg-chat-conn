@@ -14,7 +14,7 @@ from core.command_names import command_ref, instructions
 from bot.desktop_ui import ACCOUNTS, HOME, body_pages, quick_keys, send_panel
 from core import security
 from core.consumption import risk_notice
-from core.limit_display import renewal
+from core.limit_display import exhausted_countdown, renewal
 from core.account_desktop import AccountDesktop
 from core.alert_signals import read_signals, turn_key
 from core.conversation_routes import project_key
@@ -202,6 +202,7 @@ class Alerts:
         self.waiting = {}
         self.accounts = {}
         self.risks = {}
+        self.depleted = {}
         self.capacity_samples = {}
         self.errors = {}
         self.pending = deque(maxlen=100)
@@ -359,6 +360,10 @@ class Alerts:
             if tag not in visible:
                 continue
             status = limits.get(tag)
+            if status and 0 in status.remaining[:2]:
+                self.depleted[tag] = status
+            else:
+                self.depleted.pop(tag, None)
             if status and status.risk and (status.eligible or status.remaining[0] == 0):
                 if ((tag not in self.blocked or status.remaining[0] == 0 or status.overdue)
                         and not any(p[0] == tag and p[1] == "risk" for p in self.pending)
@@ -507,6 +512,10 @@ class Alerts:
                 else:
                     heading = instructions(BALANCE[event])
                 text = f"{heading}\n\n👤 {label} · {workspace_label(row.kind)}"
+                if event in ("weekly", "short"):
+                    status = self.depleted.get(tag)
+                    if status and (detail := exhausted_countdown(status, time.time())):
+                        text += "\n\n" + detail
                 if notify and status.overdue:
                     stamp = datetime.fromtimestamp(status.target)
                     text += f"\nPrazo · {stamp:%d/%m %H:%M}\n\n{status.risk}"

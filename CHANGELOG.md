@@ -1,5 +1,10 @@
 # Telecode AI
 
+## 1.34.1 · Tempo até a renovação
+
+- Quando a semana esgota, veja quanto falta para a renovação semanal e, se houver, para um possível reset global anterior. O cálculo usa a hora do anúncio, sem descontar a margem de consumo.
+- Os alertas mostram o tempo até a renovação das 5h quando ainda há saldo semanal.
+
 ## 1.34.0 · Reserva semanal inteligente
 
 - Após uma recarga semanal observada, o agendador volta a verificar as contas elegíveis sem aguardar o vencimento anterior. Tentativas pendentes continuam protegidas.

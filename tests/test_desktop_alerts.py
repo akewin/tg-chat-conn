@@ -286,6 +286,7 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         self.bot.send_message.assert_awaited_once()
         sent = self.bot.send_message.await_args.kwargs
         self.assertIn("5h esgotado", sent["text"])
+        self.assertIn("5h · renova em", sent["text"])
         self.assertIn("Conta 1", sent["text"])
         self.assertNotIn("@", sent["text"])
         self.a.user = "other"
@@ -296,6 +297,21 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         self.b.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
         await poll()
         self.assertIn("semanal", self.bot.send_message.await_args.kwargs["text"])
+
+    async def test_both_exhausted_only_weekly_and_global_prediction(self):
+        from core import reset_plan
+        now = int(time.time())
+        reset_plan.save(self.gate, 42, self.scope, None, now + 7200, 60)
+        await self.monitor.quotas(42, self.scope)
+        bucket = self.b.data["rateLimitsByLimitId"]["codex"]
+        bucket["primary"].update(usedPercent=100, resetsAt=now + 86400)
+        bucket["secondary"].update(usedPercent=100, resetsAt=now + 9300)
+        await self.monitor.quotas(42, self.scope)
+        await self.monitor.deliver(42, self.scope)
+        text = self.bot.send_message.await_args.kwargs["text"]
+        self.assertIn("Semanal · renova em 1d", text)
+        self.assertIn("Possível reset global em 2h", text)
+        self.assertNotIn("5h", text)
 
     async def test_default_on_can_disable_and_reenable(self):
         self.assertTrue(alerts_enabled(self.gate, 42, self.scope))

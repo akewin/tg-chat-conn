@@ -25,7 +25,7 @@ TOOL = dict(name="project", description=DESCRIPTION, inputSchema={
 def request(method, params):
     if method == "initialize":
         return dict(protocolVersion=params["protocolVersion"], capabilities={"tools":{}},
-                    serverInfo={"name":"telecode","version":"1.34.0"})
+                    serverInfo={"name":"telecode","version":"1.34.1"})
     if method == "tools/list":
         return {"tools":[TOOL]}
     if method == "ping":

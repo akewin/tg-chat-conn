@@ -274,7 +274,17 @@ def observed(gate, owner, scope, tag, data, now, *, root=None, strict=False):
                             resets[str(int(now))] = _window(other, now)[1]
                         status = availability(data, now, target=target, hours_full=hours, measured=measured,
                                               actual=recent(history, now), share=window_share(history, resets))
-                        if target != individual:
+                        if (week == 0 and shared and now < shared["until"] < end
+                                and state.get("reset_done") != shared["id"]):
+                            from dataclasses import replace
+                            from core.limit_display import global_countdown, _countdown
+                            status = replace(status, forecast_until=shared["until"])
+                            line = "\n" + global_countdown(status, now)
+                            wait = f"{status.remaining[2]} · 🌐? {_countdown(shared['until'], now)}"
+                            status = replace(status, remaining=(short, week, wait),
+                                             compact=status.compact + line, relative=status.relative + line,
+                                             text=status.text + "\n" + global_countdown(status, now, dates=True))
+                        elif week and target != individual:
                             from dataclasses import replace
                             note = datetime.fromtimestamp(shared["until"]).strftime("%d/%m %H:%M")
                             status = replace(status, forecast_until=shared["until"],

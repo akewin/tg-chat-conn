@@ -70,6 +70,31 @@ def _bar(value):
     return "▰" * filled + "▱" * (10 - filled)
 
 
+def global_countdown(status, now, *, dates=False):
+    predicted = getattr(status, "forecast_until", None)
+    end = status.resets[1]
+    if not predicted or not end or not now < predicted < end:
+        return ""
+    when = renewal(predicted, now)
+    if not dates:
+        when = when.split(" (")[0]
+    return f"🌐 Possível reset global {when} · sem confirmação"
+
+
+def exhausted_countdown(status, now):
+    five, week = status.remaining[:2]
+    if week == 0:
+        label, stamp = "📆 Semanal", status.resets[1]
+    elif five == 0 and week is not None and week > 0:
+        label, stamp = "⏳ 5h", status.resets[0]
+    else:
+        return ""
+    text = label + " · " + _when(stamp, now).split(" (")[0]
+    if week == 0 and (forecast := global_countdown(status, now)):
+        text += "\n" + forecast
+    return text
+
+
 def _when(reset, now):
     value = renewal(reset, now)
     return "renova " + value if value.startswith("em ") else "renovação " + value
@@ -164,7 +189,7 @@ def availability(data, now, *, target=None, hours_full=WEEKLY_USE_HOURS, measure
         goal = Goal(week, soon if short == 0 else now, target, 100 / hours_full, actual, share, short, soon)
     exhausted = week == 0 or (short == 0 and week is not None)
     if week == 0:
-        lines = ["🔴 Limite semanal esgotado · " + _when(end, now), "5h · " + _when(soon, now)]
+        lines = ["🔴 Limite semanal esgotado · " + _when(end, now)]
         key = (1, end or math.inf)
     elif short == 0 and week is not None:
         lines = ["🟠 Limite 5h esgotado · " + _when(soon, now), "Semanal · " + _when(end, now)]

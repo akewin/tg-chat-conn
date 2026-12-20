@@ -102,6 +102,28 @@ class Consumption(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(DesktopError):
             parse_time(text, stamp)
 
+    async def test_exhaustion_uses_forecast_time_not_margin_or_personal_deadline(self):
+        from core import reset_plan
+        from core.limit_display import exhausted_countdown
+        now = int(time.time()) + 2
+        configure(*self.args, self.row, None, "fixed", datetime.fromtimestamp(now+900).strftime(FORMAT))
+        reset_plan.save(*self.args, None, now+7200, 60)
+        bucket = self.b.data["rateLimitsByLimitId"]["codex"]
+        bucket["primary"].update(usedPercent=100, resetsAt=now+172800)
+        bucket["secondary"].update(usedPercent=100, resetsAt=now+9000)
+        def read():
+            return observed(*self.args, self.row.tag, self.b.data, now)
+        status = read()
+        self.assertEqual(status.remaining[2], "2d · 🌐? 2h")
+        for text in (status.compact, status.text, limit_card(status, now), exhausted_countdown(status, now)):
+            self.assertIn("2d", text)
+            self.assertIn("Possível reset global em 2h", text)
+            self.assertNotIn("2h 30min", text)
+        bucket["primary"]["resetsAt"] = now+3600
+        self.assertNotIn("global", read().text)
+        bucket["primary"]["usedPercent"] = 20
+        self.assertEqual(exhausted_countdown(read(), now), "⏳ 5h · renova em 2h 30min")
+
     async def test_shared_target_priority_renewals_and_fallback(self):
         from core import reset_plan
         now = int(time.time()) + 5

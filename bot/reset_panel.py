@@ -66,7 +66,8 @@ def renewal_messages(label, status, events, selected, previous):
     if not five or not week:
         reason = "limites esgotados" if not five and not week else (
             "limite semanal esgotado" if not week else "limite de 5h esgotado")
-        availability = "🔒 Conta indisponível · " + reason
+        from core.limit_display import exhausted_countdown
+        availability = "🔒 Conta indisponível · " + reason + "\n" + exhausted_countdown(status, time.time())
     elif getattr(status, "frozen", False):
         availability = "❄️ Saldo semanal reservado"
     elif status.eligible:

@@ -2,7 +2,7 @@
 import time
 from datetime import datetime
 
-from core.limit_display import Availability, _countdown, pace_indicator, renewal
+from core.limit_display import Availability, _countdown, global_countdown, pace_indicator, renewal
 from core.usage_goals import fmt
 
 
@@ -82,10 +82,8 @@ def limit_card(status, now=None, *, dates=True, compact=False, show_pace=True):
         lines.append(status.reserve_note)
     windows = [("⏳ 5h", short, status.resets[0]), ("📆 Semanal", week, status.resets[1])]
     if week == 0:
-        windows.reverse()
+        windows = windows[1:]
     for name, value, reset in windows:
-        if compact and week == 0 and name == "⏳ 5h":
-            continue
         label = "indisponível" if value is None else f"{value:g}%".replace(".", ",")
         when = _time(reset, now, dates)
         if compact:
@@ -97,6 +95,8 @@ def limit_card(status, now=None, *, dates=True, compact=False, show_pace=True):
             if value is not None:
                 lines.append(_meter(value, 20))
             lines.append(("Renova " if when.startswith("em ") else "Renovação · ") + when)
+    if week == 0 and (forecast := global_countdown(status, now, dates=dates)):
+        lines.append(forecast)
     if show_pace and (line := pace_line(status)):
         if not compact:
             lines.append("")
