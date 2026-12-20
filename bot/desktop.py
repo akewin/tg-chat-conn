@@ -1051,7 +1051,7 @@ def build_desktop_application(token, desktop):
     app.bot_data["desktop"] = desktop
     sending = isinstance(desktop, AccountDesktop) and desktop.allow_input
     app.bot_data["private_commands"] = tuple(key for key in DESKTOP_COMMANDS
-                                              if sending or key not in ("cycles", "topics", "model", "effort", "watch", "unwatch", "release"))
+                                              if sending or key not in ("top3", "cycles", "topics", "model", "effort", "watch", "unwatch", "release"))
     app.bot_data["active_pin"] = ActivePin(app.bot, desktop)
     if sending:
         forum = app.bot_data["forum"] = Forum(app.bot, desktop)
@@ -1070,10 +1070,13 @@ def build_desktop_application(token, desktop):
     app.add_handler(TypeHandler(Update, authorize), group=-1)
     from bot.project_review import decide
     app.add_handler(CallbackQueryHandler(decide, pattern=r"^review:[a-f0-9]{32}:(yes|no|next)$"))
+    if sending:
+        from bot.desktop_usage import top_command
+        app.add_handler(CommandHandler(aliases("top3"), top_command))
     app.add_handler(CommandHandler(aliases("usage"), usage_command))
     app.add_handler(CallbackQueryHandler(usage_command, pattern=r"^usage:"))
     app.add_handler(CallbackQueryHandler(safe_dispatch, pattern=r"^(?:pc|nav|pin|alert|suggest|origin|migrate|ga):"))
-    regular = [key for key in DESKTOP_COMMANDS if key not in ("topics", "usage", "id", "lock")]
+    regular = [key for key in DESKTOP_COMMANDS if key not in ("topics", "usage", "top3", "id", "lock")]
     app.add_handler(CommandHandler(aliases("start", *regular), safe_dispatch))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, safe_dispatch))
     async def stop_replies(application):

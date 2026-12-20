@@ -296,6 +296,35 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         await self.tick()
         self.bot.send_message.assert_not_called()
 
+    def test_top3_filters_and_uses_switch_priority(self):
+        from bot.desktop_usage import recommendations
+        from core.limit_display import Availability
+        from core.conversation_routes import Route
+        routes = [Route(i, "private@example.com", "plus", i != 1, str(i), "p", "k", "s") for i in range(9)]
+        samples = {r.tag: (1000, Availability("", (0, -r.number), "", (70, 35, None), "", True,
+                                            resets=(2000, 4600))) for r in routes}
+        samples["8"] = (500, samples["8"][1])
+        samples["7"] = (1000, replace(samples["7"][1], frozen=True))
+        samples["6"] = (1000, replace(samples["6"][1], eligible=False))
+        text = recommendations(routes, samples, 1000, "5")
+        self.assertEqual([line.split(" · ")[0] for line in text.splitlines()[1:]],
+                         ["1. Conta 4", "2. Conta 3", "3. Conta 2"])
+        self.assertIn("35% · renova em 1h", text)
+        self.assertNotIn("@", text)
+        self.assertIn("Nenhuma", recommendations(routes[:2], samples, 1000, "0"))
+
+    async def test_top_command(self):
+        from bot.desktop_usage import top_command
+        from core.desktop_usage import collect_usage
+
+        async def collect(*args, **kwargs):
+            return await collect_usage(*args, **kwargs, isolated=self.channel)
+
+        with patch("bot.desktop_usage.collect_usage", side_effect=collect):
+            await top_command(self.update, self.ctx)
+            await self.data["usage_task"]
+        self.assertIn("Recomendadas", self.message.reply_text.await_args.args[0])
+
     async def test_limits_all_profiles_deduplicate_and_delay_errors(self):
         async def poll():
             await self.monitor.quotas(42, self.scope)
@@ -309,6 +338,8 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("5h esgotado", sent["text"])
         self.assertIn("5h · renova em", sent["text"])
         self.assertIn("Conta 1", sent["text"])
+        self.assertIn("1. Conta 2", sent["text"])
+        self.assertNotIn("Conta 1", sent["text"].split("🏆")[-1])
         self.assertNotIn("@", sent["text"])
         self.a.user = "other"
         await poll()

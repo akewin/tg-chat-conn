@@ -41,6 +41,7 @@ _COMMON = {
     "refresh": ("🔄 Atualizar conversa e disponibilidade", "🔄 Refresh the chat and availability"),
     "history": ("💬 Consultar histórico", "💬 View chat history"),
     "status": ("📊 Conversa, envio e limites da conta", "📊 Chat, request status and account limits"),
+    "top3": ("🏆 Contas recomendadas para o projeto", "🏆 Recommended project accounts"),
     "usage": ("📊 Limites, renovações e resets", "📊 Usage limits, renewals and resets"),
     "accounts": ("👤 Gerenciar contas", "👤 Manage accounts"),
     "chats": ("💬 Escolher uma conversa", "💬 Choose a chat"),
@@ -75,7 +76,7 @@ _COMMON = {
     "bankedreset": ("🎟 Consultar ou usar uma renovação guardada", "🎟 View or use a banked reset"),
 }
 DESKTOP_COMMANDS = ("menu", "chats", "accounts", "topics", "model", "effort", "status", "refresh", "history",
-                    "usage", "consumption", "performance", "resets", "cycles", "watch", "unwatch", "release", "security",
+                    "usage", "top3", "consumption", "performance", "resets", "cycles", "watch", "unwatch", "release", "security",
                     "language", "help", "id", "lock")
 GROUP_COMMANDS = ("mode", "watch", "unwatch", "release", "refresh", "history", "status",
                   "model", "effort", "usage", "account", "link", "help")

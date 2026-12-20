@@ -10,7 +10,7 @@ LANGUAGES = ("pt", "en")
 _NAMES = {
     "start": "iniciar", "menu": "menu", "id": "id", "lock": "desparear", "unlock": "desbloquear",
     "language": "idioma", "help": "ajuda", "chats": "conversas", "model": "modelo", "effort": "esforco",
-    "account": "conta", "accounts": "contas", "performance": "desempenho", "usage": "limites", "consumption": "consumo",
+    "account": "conta", "accounts": "contas", "performance": "desempenho", "usage": "limites", "top3": "top3", "consumption": "consumo",
     "security": "seguranca", "resets": "renovacoes", "cycles": "ciclos", "topics": "topicos", "link": "vincular",
     "refresh": "atualizar", "status": "status", "history": "historico", "mode": "modo",
     "watch": "acompanhar", "unwatch": "cancelar_aviso", "release": "liberar",

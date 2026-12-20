@@ -127,7 +127,11 @@ Com Desenvolvimento habilitado, abra a conversa em **/conversas** ou no tópico 
 
 Esses botões atendem somente ao pedido iniciado pelo bot. Avisos de outras janelas do Codex continuam exigindo ação no PC.
 
-### Alertas do Desktop
+### Contas recomendadas
+
+Use **/top3** no privado para consultar até três contas autorizadas para envio no projeto, na ordem da troca automática. Cada linha mostra o saldo semanal disponível e um fator de prioridade. A consulta não troca a conta. Nos avisos de esgotamento, o bot exclui a conta esgotada e usa medições dos últimos cinco minutos e meio.
+
+## Alertas do Desktop
 
 O bot inicia com alertas ativos. Abra **/menu → 🔐 Permissões → Alertas do Desktop → 🔕 Desativar alertas** para silenciar o monitor ou **🔔 Ativar alertas** para voltar a receber avisos. A escolha fica nas preferências assinadas do pareamento. Desativar preserva as respostas solicitadas, o acompanhamento de envios e a seleção atual.
 

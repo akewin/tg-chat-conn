@@ -567,6 +567,9 @@ class Alerts:
                     status = self.depleted.get(tag)
                     if status and (detail := exhausted_countdown(status, time.time())):
                         text += "\n\n" + detail
+                    if isinstance(service, AccountDesktop) and service.project:
+                        from bot.desktop_usage import recommendations
+                        text += "\n\n" + recommendations(service.routes(owner), self.capacity_samples, time.time(), tag)
                 if notify and status.overdue:
                     stamp = datetime.fromtimestamp(status.target)
                     text += f"\nPrazo · {stamp:%d/%m %H:%M}\n\n{status.risk}"
