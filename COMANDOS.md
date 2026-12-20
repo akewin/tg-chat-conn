@@ -123,6 +123,8 @@ Com Desenvolvimento habilitado, abra a conversa em **/conversas** ou no tópico 
 
 1. Confira a conta, o projeto e a conversa antes de enviar. No nível Padrão, aprove no tópico de origem do grupo privado autorizado. Em **Permissões do Telegram → Aprovações**, alterne entre **No tópico** e **Só privado**. Nos níveis Protegido e Restrito, em grupos sem tópicos e em conversas privadas, a revisão aparece no privado. Verifique o caminho e cada trecho removido ou inserido.
 2. Use **Revisar próxima parte** até o fim e escolha **Aprovar uma vez** ou **Recusar** em até 120 segundos no total. Só a última parte permite gravar a edição inteira. Confira a confirmação de gravação. Se faltar confirmação, confira o arquivo antes de repetir. Sem aprovação, essa edição não é aplicada. Cada gravação aprovada é independente. Recusar a próxima não desfaz as anteriores.
+
+Para rever uma edição recusada, envie uma nova mensagem no mesmo chat especificando a mudança. Por exemplo, “Releia o arquivo e proponha novamente a remoção da consulta duplicada de e-mail do lote 31 para minha revisão”. O Codex recebe instruções para conferir o estado atual e apresentar apenas a diferença pendente. Um simples “continue” não pede nova revisão. A nova proposta exige aprovação própria. Testes e commits continuam sujeitos à confirmação no PC.
 3. Se o bot solicitar uma verificação ou commit, leia o comando e a advertência no Windows. A confirmação vale por 90 segundos. Confira o resultado em **/status** e revise o diff no PC antes de executar código.
 
 Esses botões atendem somente ao pedido iniciado pelo bot. Avisos de outras janelas do Codex continuam exigindo ação no PC.

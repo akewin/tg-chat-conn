@@ -188,6 +188,32 @@ class ProjectAccess(unittest.IsolatedAsyncioTestCase):
                 await ConversationRPC.completed(rpc, "original-turn")
             self.assertEqual(caught.exception.stage, stage)
 
+    async def test_fresh_review_after_refusal_uses_current_file(self):
+        denied = self.run_for(2, AsyncMock(return_value=False))
+        with self.assertRaisesRegex(access.EditError, "nova revisão"):
+            await denied(self.edit)
+        self.assertEqual(self.path.read_text(), "first\nsecond\n")
+        self.path.write_text("changed\nsecond\n")
+        fresh = self.run_for(2, AsyncMock(return_value=True))
+        with self.assertRaisesRegex(access.EditError, "não encontrado"):
+            await fresh(self.edit)
+        fresh.review.assert_not_awaited()
+        self.assertIn("changed", await fresh(dict(op="read", path="script.py")))
+        await fresh(dict(self.edit, old="changed"))
+        fresh.review.assert_awaited_once()
+        self.assertEqual(self.path.read_text(), "edited\nsecond\n")
+
+    def test_tool_explains_new_review_only_for_development(self):
+        import runpy
+        import os
+        for level in ("1", "2"):
+            with patch.dict(os.environ, TC_LEVEL=level):
+                tool = runpy.run_path("core/project_mcp.py")["TOOL"]
+            self.assertEqual("fresh review" in tool["description"], level == "2")
+            if level == "2":
+                self.assertIn("generic continue is insufficient", tool["description"])
+                self.assertIn("Never automatically retry", tool["description"])
+
     async def test_denied_expired_and_no_free_command(self):
         run = self.run_for(2, AsyncMock(return_value=False))
         with self.assertRaises(DesktopError):

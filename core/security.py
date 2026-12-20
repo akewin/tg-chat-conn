@@ -19,7 +19,7 @@ EDIT_ERRORS = {
     "edit_changed": "Arquivo alterado durante a revisão. Nada gravado pelo bot.",
     "review_invalid": "Destino da revisão não confirmado. Confira a conta e o tópico.",
     "review_expired": "Revisão expirada ou destino alterado. Nada gravado.",
-    "review_no": "Edição recusada pelo usuário. Não repita.",
+    "review_no": "Edição recusada pelo usuário. Nada gravado. Para uma nova revisão, peça explicitamente a alteração em outra mensagem neste chat.",
     "rpc_request": "O Codex solicitou uma interação não suportada durante o turno.",
     "rpc_closed": "O canal do Codex encerrou antes da confirmação do turno.",
     "rpc_invalid": "Evento inválido ou grande demais no canal do Codex.",
