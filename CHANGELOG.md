@@ -1,5 +1,9 @@
 # Telecode AI
 
+## 1.34.2 · Aprovações no Desktop
+
+- O bot confirma a espera antes de avisar e atualiza a mensagem original ao detectar o encerramento do pedido.
+
 ## 1.34.1 · Tempo até a renovação
 
 - Quando a semana esgota, veja quanto falta para a renovação semanal e, se houver, para um possível reset global anterior. O cálculo usa a hora do anúncio, sem descontar a margem de consumo.
