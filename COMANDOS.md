@@ -135,6 +135,8 @@ Use **/top3** no privado para consultar até três contas autorizadas para envio
 
 ## Alertas do Desktop
 
+Após duas falhas consecutivas na consulta de uma conta, o monitor avisa no privado. Falhas de comunicação são verificadas novamente pelo bot. Se a sessão expirou, reconecte o espaço no PC. Se a identidade não foi confirmada, confira a conta e o espaço em /contas. Dados incompletos geram um aviso sem pedir login. Após um alerta entregue, a primeira leitura válida dos dois saldos no monitor gera um aviso de recuperação, mesmo com saldo zerado. O monitor mantém esse estado em memória até reiniciar ou mudar o pareamento.
+
 O bot inicia com alertas ativos. Abra **/menu → 🔐 Permissões → Alertas do Desktop → 🔕 Desativar alertas** para silenciar o monitor ou **🔔 Ativar alertas** para voltar a receber avisos. A escolha fica nas preferências assinadas do pareamento. Desativar preserva as respostas solicitadas, o acompanhamento de envios e a seleção atual.
 
 - **Contas** — aproximadamente a cada cinco minutos o bot consulta os perfis cadastrados, inclusive os de limites. A primeira medição estabelece a referência. Há aviso quando o saldo de 5h ou semanal zera ou quando duas consultas seguidas não conseguem confirmar a disponibilidade. Uma conta sem perfil independente depende da sessão local correspondente. A verificação aguarda o fim de uma execução do bot. A primeira renovação antecipa a consulta só da conta afetada. Cada janela tem um aviso separado com os dois saldos, inclusive se a outra ainda estiver zerada. Ajuste os avisos em **/renovacoes**. **🟢 Cota disponível novamente** exige saldo positivo confirmado nas duas janelas e uso permitido pelo Codex.

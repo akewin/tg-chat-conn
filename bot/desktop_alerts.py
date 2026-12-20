@@ -60,7 +60,11 @@ BALANCE = {
     "recovered": "🟢 Cota disponível novamente",
     "weekly": "🔴 Limite semanal esgotado",
     "short": "🟠 Limite de 5h esgotado",
-    "error": "⚠️ Falha ao consultar limites. Confira a sessão em /contas.",
+    "error": "⚠️ Falha na leitura dos limites\n\nDados incompletos ou indisponíveis. Vou tentar novamente.",
+    "communication": "📡 Falha temporária de comunicação\n\nVou consultar os limites novamente. Não é preciso refazer o login agora.",
+    "expired": "🔑 Sessão expirada ou desconectada\n\nReconecte este espaço no PC e confira /contas.",
+    "identity": "🔐 Falha de autenticação ou acesso\n\nConfira a conta e o espaço em /contas. O acesso não foi confirmado.",
+    "restored": "✅ Consulta de limites restabelecida",
 }
 
 
@@ -210,6 +214,8 @@ class Alerts:
         self.depleted = {}
         self.capacity_samples = {}
         self.errors = {}
+        self.health = {}
+        self.notified = {}
         self.pending = deque(maxlen=100)
         self.next_live = 0
         self.next_delivery = 0
@@ -384,7 +390,8 @@ class Alerts:
                 pass
         visible = {row.tag for row in rows if row.tag in due and (row.profile_id or row.tag == active)}
         limits = {}
-        await account_emails(gate, owner, scope, rows, visible, limits=limits,
+        failures = {}
+        await account_emails(gate, owner, scope, rows, visible, limits=limits, failures=failures,
                              active=active, desktop=service.connector)
         if self.bind() != (owner, scope):
             return
@@ -404,6 +411,9 @@ class Alerts:
             if self.bind() != (owner, scope):
                 return
         self.blocked.intersection_update(self.due)
+        for mapping in (self.errors, self.health, self.notified, self.accounts):
+            for removed in mapping.keys() - self.due.keys():
+                del mapping[removed]
         for tag in due:
             self.due[tag] = time.monotonic() + 300
         for row in rows:
@@ -428,10 +438,20 @@ class Alerts:
             if None not in (short, week):
                 self.balances[tag] = (short, week)
                 self.measured[tag] = time.monotonic()
-            value = ("weekly" if week == 0 else "short" if short == 0 else
-                     "error" if None in (short, week) else "ok")
+            value = ("error" if None in (short, week) else
+                     "weekly" if week == 0 else "short" if short == 0 else "ok")
             self.errors[tag] = self.errors.get(tag, 0) + 1 if value == "error" else 0
-            if self.errors[tag] == 1:
+            if self.errors[tag]:
+                self.health[tag] = failures.get(tag, "error")
+                if self.errors[tag] == 1:
+                    continue
+            else:
+                self.health[tag] = "restored"
+            event = self.health[tag]
+            if (event != self.notified.get(tag, "restored")
+                    and (tag, event, None) not in self.pending):
+                self.pending.append((tag, event, None))
+            if self.errors[tag]:
                 continue
             previous = self.accounts.get(tag)
             if value in ("short", "weekly"):
@@ -445,7 +465,7 @@ class Alerts:
                 value = "recovered"
             unchanged = old and ((value == "short" and old[0] == 0) or (value == "weekly" and old[1] == 0))
             if (not unchanged and not (value == "recovered" and tag in delivered)
-                    and value in BALANCE and value != previous and (previous is not None or value == "error")):
+                    and value in BALANCE and value != previous and previous is not None):
                 self.pending.append((tag, value, None))
             self.accounts[tag] = value
         self.next_quota = max(30, min(self.due.values(), default=time.monotonic() + 300) - time.monotonic())
@@ -550,7 +570,12 @@ class Alerts:
                     return
                 rows = list_accounts(service.gate, owner, scope)
                 match = next(((i, r) for i, r in enumerate(rows, 1) if r.tag == tag), None)
-                if not match or (event != "risk" and self.accounts.get(tag) != event):
+                health_event = event in ("restored", "identity", "expired", "communication", "error")
+                if not match or (health_event and (self.health.get(tag) != event
+                        or self.notified.get(tag, "restored") == event
+                        or event != "restored" and self.errors.get(tag, 0) < 2)):
+                    continue
+                if not health_event and event != "risk" and self.accounts.get(tag) != event:
                     continue
                 number, row = match
                 label = names(service.gate, owner).get(tag, f"Conta {number}")
@@ -563,6 +588,13 @@ class Alerts:
                 else:
                     heading = instructions(BALANCE[event])
                 text = f"{heading}\n\n👤 {label} · {workspace_label(row.kind)}"
+                if event == "restored":
+                    short, week = self.balances[tag]
+                    text += f"\n\n⏳ 5h · {short:g}%\n📆 Semanal · {week:g}%"
+                    if not week:
+                        text += "\n🔴 Limite semanal esgotado"
+                    elif not short:
+                        text += "\n🟠 Limite de 5h esgotado"
                 if event in ("weekly", "short"):
                     status = self.depleted.get(tag)
                     if status and (detail := exhausted_countdown(status, time.time())):
@@ -587,6 +619,8 @@ class Alerts:
                 copy = copy_allowed(service.gate, owner)
                 sent = await send_panel(self.app.bot, text, chat_id=owner, fallback_check=fallback,
                                  protect_content=not copy, reply_markup=keyboard)
+                if not item and health_event and sent and self.bind() == (owner, scope):
+                    self.notified[tag] = event
                 if event == "approval" and sent:
                     self.approval_messages[item.tid, item.turn, tag] = (sent.message_id, item)
                 if notify:

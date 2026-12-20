@@ -325,6 +325,48 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
             await self.data["usage_task"]
         self.assertIn("Recomendadas", self.message.reply_text.await_args.args[0])
 
+    async def test_rpc_failure_categories(self):
+        from core.usage_rpc import UsageRPC, LoginRequired, CommunicationError, IdentityError
+        for reason, expected in (("HTTP 401", LoginRequired), ("HTTP 403", IdentityError),
+                                 ("HTTP 503", CommunicationError), ("timeout", CommunicationError)):
+            rpc = UsageRPC(None)
+            rpc._send = AsyncMock()
+            rpc._receive = AsyncMock(return_value={"id": rpc.sequence+1, "error": {"message": reason}})
+            with self.assertRaises(expected):
+                await rpc._request("account/rateLimits/read", {})
+
+    async def test_consultation_recovery_independent_from_quota(self):
+        from core.usage_rpc import LoginRequired
+        async def poll():
+            await self.monitor.quotas(42, self.scope)
+            await self.monitor.deliver(42, self.scope)
+        self.a.data["rateLimitsByLimitId"]["codex"]["secondary"]["usedPercent"] = 100
+        await poll()
+        self.bot.send_message.reset_mock()
+        for exc, expected in ((TimeoutError("PRIVATE"), "comunicação"), (LoginRequired(), "expirada")):
+            with patch.object(self.a, "call", side_effect=exc):
+                await poll()
+                self.bot.send_message.assert_not_called()
+                await poll()
+                await poll()
+                self.bot.send_message.assert_awaited_once()
+                alert = self.bot.send_message.await_args.kwargs["text"]
+                self.assertIn(expected, alert)
+                self.assertNotIn("PRIVATE", alert)
+            if isinstance(exc, TimeoutError):
+                primary = self.a.data["rateLimitsByLimitId"]["codex"]["primary"]
+                with patch.dict(primary, usedPercent=None):
+                    await self.monitor.quotas(42, self.scope)
+                    self.assertFalse(any(event == "restored" for _, event, _ in self.monitor.pending))
+            await poll()
+            await poll()
+            self.assertEqual(self.bot.send_message.await_count, 2)
+            restored = self.bot.send_message.await_args.kwargs["text"]
+            self.assertIn("restabelecida", restored)
+            self.assertIn("5h esgotado", restored)
+            self.assertNotIn("Cota disponível", restored)
+            self.bot.send_message.reset_mock()
+
     async def test_limits_all_profiles_deduplicate_and_delay_errors(self):
         async def poll():
             await self.monitor.quotas(42, self.scope)
@@ -345,7 +387,7 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         await poll()
         self.bot.send_message.assert_awaited_once()
         await poll()
-        self.assertIn("Falha", self.bot.send_message.await_args.kwargs["text"])
+        self.assertIn("Falha de autenticação", self.bot.send_message.await_args.kwargs["text"])
         self.b.data["rateLimitsByLimitId"]["codex"]["primary"]["usedPercent"] = 100
         await poll()
         self.assertIn("semanal", self.bot.send_message.await_args.kwargs["text"])

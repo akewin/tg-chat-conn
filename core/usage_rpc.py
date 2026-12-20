@@ -33,6 +33,14 @@ _WINDOWS_ENV = {
 }
 
 
+class IdentityError(DesktopError):
+    pass
+
+
+class CommunicationError(DesktopError):
+    pass
+
+
 class LoginRequired(DesktopError):
     def __init__(self):
         super().__init__("Conecte este espaço novamente no PC.")
@@ -180,6 +188,11 @@ class UsageRPC:
                 reason = str(msg["error"].get("message", "")).lower()
                 if re.search(r"\b401\b", reason) or "token_revoked" in reason:
                     raise LoginRequired()
+                if method in ("account/read", "account/rateLimits/read"):
+                    if re.search(r"\b403\b|invalid_grant|invalid_token", reason):
+                        raise IdentityError("O Codex não confirmou o acesso ao espaço.")
+                    if re.search(r"\b(?:408|429|50[0234])\b|timeout|timed out|connection reset|connection refused", reason):
+                        raise CommunicationError("Comunicação temporariamente indisponível.")
                 raise self.response_error(method, reason)
             return msg["result"]
 

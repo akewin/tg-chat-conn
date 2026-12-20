@@ -1,5 +1,10 @@
 # Telecode AI
 
+## 1.37.1 · Consulta de limites
+
+- O aviso distingue falhas de comunicação, sessões expiradas e problemas de acesso à conta.
+- Quando a consulta volta a funcionar, o Telegram mostra os saldos de 5h e semanal, mesmo que a conta continue esgotada.
+
 ## 1.37.0 · Aprovações e execuções demoradas
 
 - Revise em até 5 minutos. Se um comando expirar, solicite uma nova revisão no Telegram sem repetir o prompt.
